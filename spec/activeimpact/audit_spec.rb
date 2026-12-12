@@ -35,6 +35,20 @@ RSpec.describe "Project audit" do
     end
   end
 
+  it "keeps console output bounded with or without a report directory" do
+    40.times { |i| write("app/models/item_#{i}.rb", "class Item#{i}; end") }
+    write("app/models/broken.rb", "class Broken")
+    summary, error, status = cli("audit", "--output", "reports/run")
+    expect(status).to be_success, error
+    expect(summary.lines.size).to be <= 7
+    expect(summary).to include("41 files", "Discovery incomplete", "warnings 1", "reports/run/summary.md")
+    expect(summary).not_to include("item_39.rb", "broken.rb")
+    expect(File.read(File.join(@root, "reports/run/summary.md"))).to include("broken.rb")
+    expect(cli("audit").first.lines.size).to be <= 7
+    expect(cli("audit", "--verbose").first).to include("app/models/item_39.rb", "broken.rb")
+    expect(cli("audit", "--help").first).to include("--verbose")
+  end
+
   it "only writes reports on request and does not overwrite previous runs" do
     write("app/models/customer.rb", "class Customer; end")
     before = Dir.glob("**/*", base: @root)

@@ -42,21 +42,33 @@ module ActiveImpact
     def audit(args)
       require_relative "audit"
       require_relative "audit/report_writer"
-      json = output = nil
+      json = verbose = output = nil
       parser = OptionParser.new do |opts|
         opts.banner = "Usage: activeimpact audit [ROOT] [options]"
         opts.on("--json", "Print the full audit as JSON") { json = true }
+        opts.on("--verbose", "List warnings and individual files instead of the summary") { verbose = true }
         opts.on("--output DIR", "Write reports to a new directory") { |dir| output = dir }
       end
       parser.parse!(args)
       raise ArgumentError, parser.to_s if args.length > 1
       report = Audit.new(args.fetch(0, ".")).report
       Audit::ReportWriter.new(report).write(output) if output
-      print_audit(report, json)
+      return puts JSON.generate(report) if json
+      verbose ? print_audit(report) : print_summary(report, output)
     end
 
-    def print_audit(report, json)
-      return puts JSON.generate(report) if json
+    def print_summary(report, output)
+      files = report[:files]
+      counts = files.map { |file| file[:classification] }.tally
+      puts "ActiveImpact audit · #{files.size} files · #{report[:edges].size} references"
+      puts "Discovery #{report[:complete] ? "complete" : "incomplete"} · incomplete files #{counts.fetch(:incomplete, 0)} · warnings #{report[:warnings].size}"
+      puts "#{counts.fetch(:entrypoint_reachable, 0)} reachable from entry points · #{counts.fetch(:no_reference_in_scope, 0)} without references in scope"
+      puts "#{counts.fetch(:dynamic_only, 0)} dynamic only · #{counts.fetch(:spec_only, 0)} spec only · duplicate groups #{report[:duplicates].size}"
+      puts "Review missing references manually before removing code."
+      puts output ? "Report saved to #{File.join(output, "summary.md")}" : "Use --verbose for details or --output DIR to save reports."
+    end
+
+    def print_audit(report)
       puts report[:limitations], report[:warnings]
       report[:files].each { |file| puts [file[:classification], file[:path]].join("\t") }
     end
