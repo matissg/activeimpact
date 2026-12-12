@@ -15,10 +15,10 @@ module ActiveImpact
         @routing = path == "config/routes.rb" || path.start_with?("config/routes/")
       end
 
-      def record(node, &block)
+      def record(node)
         record_lookup(node)
         if @routing && !node.receiver
-          with_routes(node, &block)
+          with_routes(node) { yield }
         else
           yield
         end
@@ -46,14 +46,32 @@ module ActiveImpact
         when :require_relative, :require
           feature = literal(node.arguments&.arguments&.first)
           add(node, node.name, feature) if feature && !feature.include?("\0")
-        when :render
-          target = keyword(node, "partial") || keyword(node, "template") || literal(node.arguments&.arguments&.first)
-          add(node, :render, target) if target
+        when :render, :render_to_string
+          render(node)
+        when :layout
+          layout(node, node.arguments&.arguments&.first)
         when :constantize, :safe_constantize
           add(node, :dynamic, literal(node.receiver))
         when :send, :public_send, :__send__
           warn_dynamic(node) unless literal(node.arguments&.arguments&.first)
         end
+      end
+
+      def render(node)
+        layout(node, option(node, "layout"))
+        if option(node, "partial")
+          add(node, :partial, keyword(node, "partial"))
+        elsif option(node, "template") || option(node, "action")
+          add(node, :template, keyword(node, "template") || keyword(node, "action"))
+        elsif (target = literal(node.arguments&.arguments&.first))
+          kind = @path.start_with?("app/controllers/", "app/mailers/") ? :template : :partial
+          add(node, kind, target)
+        end
+      end
+
+      def layout(node, value)
+        return unless value.is_a?(Prism::StringNode) && @path.start_with?("app/controllers/", "app/mailers/")
+        add(node, :layout, "layouts/#{value.unescaped}")
       end
 
       def add(node, kind, name)

@@ -11,9 +11,9 @@ module ActiveImpact
           next unless path.end_with?(".erb", ".slim", ".haml")
           stem = path.sub(/\.[^\/]+\z/, "")
           if path.start_with?("app/views/")
-            @views[stem.delete_prefix("app/views/").sub(%r{(^|/)_}, '\1')] << path
+            @views[stem.delete_prefix("app/views/")] << path
           elsif path.start_with?("app/components/")
-            @sidecars["#{stem}.rb"] << path
+            @sidecars[sidecar_owner(stem)] << path
           end
         end
       end
@@ -26,6 +26,7 @@ module ActiveImpact
           directory = view_directory(path)
           next unless directory && !path.start_with?("app/views/")
           row[:methods].each do |method|
+            next unless method[:name].include?("#")
             key = "#{directory}/#{method[:name].split("#").last}"
             @views.fetch(key, []).each do |target|
               yield path, target, :implicit_view, method[:line] unless File.basename(target).start_with?("_")
@@ -34,14 +35,25 @@ module ActiveImpact
         end
       end
 
-      def render_targets(source, target)
-        key = target.delete_prefix("/").sub(%r{(^|/)_}, '\1')
+      def render_targets(source, target, kind)
+        key = target.delete_prefix("/")
         dir = view_directory(source)
-        key = "#{dir}/#{key}" if dir && !target.include?("/")
+        key = "#{dir}/#{key}" if dir && dir != "." && !target.include?("/")
+        if kind == :partial
+          prefix, _, basename = key.rpartition("/")
+          key = "#{prefix}/_#{basename.delete_prefix("_")}".delete_prefix("/")
+        end
         @views.fetch(key, [])
       end
 
       private
+
+      def sidecar_owner(stem)
+        owner = "#{stem}.rb"
+        directory = File.dirname(stem)
+        return owner if @files.key?(owner) || File.basename(directory) != File.basename(stem)
+        "#{directory}.rb"
+      end
 
       def view_directory(path)
         case path

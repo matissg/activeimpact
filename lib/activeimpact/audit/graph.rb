@@ -48,7 +48,8 @@ module ActiveImpact
           refs.each do |ref|
             targets(path, ref).each do |target|
               next if target == path
-              result << {source: path, line: ref.line, target: target, kind: ref.kind, detail: ref.name}
+              kind = %i[partial template].include?(ref.kind) ? :render : ref.kind
+              result << {source: path, line: ref.line, target: target, kind: kind, detail: ref.name}
             end
           end
         end
@@ -66,8 +67,8 @@ module ActiveImpact
           @index.files.key?(feature) ? [feature] : []
         when :route
           @index.files.key?(ref.name) ? [ref.name] : []
-        when :render
-          @templates.render_targets(path, ref.name)
+        when :partial, :template, :layout
+          @templates.render_targets(path, ref.name, ref.kind)
         else
           constant_paths(ref)
         end
