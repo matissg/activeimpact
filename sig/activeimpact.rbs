@@ -13,10 +13,14 @@ module ActiveImpact
 end
 
 module ActiveImpact
-  interface _ProjectChanges
+  interface _ChangedPaths
+    def root: () -> String
+    def paths: () -> Array[String]
+  end
+
+  interface _VerificationProject
     def root: () -> String
     def base: () -> String
-    def paths: () -> Array[String]
   end
 
   interface _SpecTargets
@@ -30,7 +34,7 @@ module ActiveImpact
   end
 
   class Verification
-    def initialize: (_ProjectChanges changes, _SpecTargets plan, ?quality: String?, ?prepare: String?, ?coverage: bool) -> void
+    def initialize: (_VerificationProject changes, _SpecTargets plan, ?quality: String?, ?prepare: String?, ?coverage: bool) -> void
     def run: () -> void
 
     class SpecPlan
@@ -43,7 +47,7 @@ module ActiveImpact
   end
 
   class SpecPlan < Verification::SpecPlan
-    def initialize: (_ProjectChanges changes, ?affected: Array[String]) -> void
+    def initialize: (_ChangedPaths changes, ?affected: Array[String]) -> void
     def to_h: () -> { targets: Array[String], unmapped: Array[String], mappings: Hash[String, Array[String]] }
   end
 end

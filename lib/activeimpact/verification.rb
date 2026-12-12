@@ -23,30 +23,31 @@ module ActiveImpact
       if @prepare && targets.any? { |path| path.start_with?("spec/system/") }
         execute(@prepare, env: env.merge("RAILS_ENV" => "test"))
       end
-      invalid = targets.reject { |path| safe_target?(path) }
+      root = File.realpath(@changes.root)
+      invalid = targets.reject { |path| safe_target?(root, path) }
       raise ArgumentError, "RSpec targets no longer point to regular project spec files: #{invalid.join(", ")}" if invalid.any?
-      execute("bundle", "exec", "rspec", *targets, env: coverage_environment(targets))
+      execute("bundle", "exec", "rspec", *targets, env: coverage_environment(root, targets))
     end
 
     private
 
-    def safe_target?(path)
+    def safe_target?(root, path)
       path.start_with?("spec/") && path.end_with?("_spec.rb") &&
-        File.expand_path(path, @changes.root) == File.join(@changes.root, path) &&
-        ProjectFiles.file?(@changes.root, path)
+        File.expand_path(path, root) == File.join(root, path) &&
+        ProjectFiles.file?(root, path)
     end
 
-    def coverage_environment(targets)
+    def coverage_environment(root, targets)
       return {} unless @coverage
       env = {"COVERAGE" => "1", "COVERAGE_SNIPPETS" => "1"}
       categories = targets.map { |path| path.split("/")[1] }.uniq
       category = categories.first
       scope = if categories.one? && %w[models components interactions services].include?(category)
         "app/#{category}"
-      elsif File.directory?(File.join(@changes.root, "app"))
+      elsif File.directory?(File.join(root, "app"))
         "app"
       end
-      env["COVERAGE_ONLY"] = File.join(@changes.root, scope, "**/*") if scope
+      env["COVERAGE_ONLY"] = File.join(root, scope, "**/*") if scope
       env
     end
 

@@ -293,6 +293,23 @@ RSpec.describe "Project verification" do
     expect(error).to include("cannot be combined")
   end
 
+  it "runs a direct verification plan from a relative project root" do
+    write("spec/services/ordinary_spec.rb")
+    executable("bin/bundle", 'printf "%s\n" "$@" >> steps')
+    code = <<~RUBY
+      changes = Struct.new(:root, :base).new(".", "ref")
+      plan = Struct.new(:targets).new(["spec/services/ordinary_spec.rb"])
+      ActiveImpact::Verification.new(changes, plan).run
+    RUBY
+    lib = File.expand_path("../../../lib", __dir__)
+    output, error, status = Bundler.with_unbundled_env do
+      Open3.capture3({"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"}, RbConfig.ruby,
+        "-I#{lib}", "-ractiveimpact/verification", "-e", code, chdir: @root)
+    end
+    expect(status).to be_success, output + error
+    expect(steps).to eq(%w[exec rspec spec/services/ordinary_spec.rb])
+  end
+
   it "rechecks targets after preparation and skips execution if a spec was removed or redirected" do
     path = "spec/system/account_spec.rb"
     write(path)
