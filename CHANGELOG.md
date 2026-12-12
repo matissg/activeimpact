@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.alpha.4
+
+- Add a versioned architecture snapshot and side-by-side comparison of source groups, relationships, methods, reachability and discovery quality.
+- Add `inspect` for bounded file-level caller, dependency, spec-convention and uncertainty evidence without Git history.
+- Explain direct and reverse-dependency spec selection, scope warnings to affected paths, report broad-selection and shared-setup advisories, and add Markdown impact plans.
+- Support ordinary Rails applications, Rails API-only applications and Ruby projects organized under `lib/`; analysis remains static and does not boot Rails.
+- Keep verification target selection and hook behavior intact while making recommendation and skipped-test state explicit.
+
 ## 0.1.0.alpha.3
 
 - Summarize audits by default, including when saving reports. Use `--verbose` for the previous full listing.

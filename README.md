@@ -22,8 +22,11 @@ Run these commands from the project root, even if it is inside a larger Git repo
 ```sh
 bundle exec activeimpact scan lib
 bundle exec activeimpact audit --output reports/review-1
+bundle exec activeimpact snapshot --save /tmp/review/before.json
+bundle exec activeimpact inspect app/services/orders/submit.rb --json
 bundle exec activeimpact plan --base origin/main
 bundle exec activeimpact impact --base origin/main --json
+bundle exec activeimpact impact --base origin/main --explain --format markdown
 bundle exec activeimpact check-size --base origin/main
 bundle exec activeimpact verify --base origin/main --impact
 ```
@@ -42,10 +45,47 @@ The comparison includes net committed, staged and unstaged changes plus
 non-ignored untracked files. Renames include both paths for test selection.
 Deleted sources still contribute to the plan. All paths are project-relative.
 
+## Workflow for coding agents
+
+Capture a complete architecture baseline before edits, including work already
+present in the checkout. Keep the snapshot outside the project. Compare against
+that same baseline after each meaningful increment; the Git base may include
+older concurrent changes and neither comparison assigns authorship.
+
+````markdown
+<!-- AGENTS.md excerpt; adapt the inspection path to the task. -->
+## Before substantial edits
+- State the requested behavior, constraints and intended scope.
+- Record `git status --short` and `git rev-parse HEAD`.
+- Save the current architecture outside the repository:
+
+  ```sh
+  review_dir="$(mktemp -d)"
+  starting_sha="$(git rev-parse HEAD)"
+  bundle exec activeimpact snapshot --save "$review_dir/before.json"
+  ```
+
+- Inspect the likely owner and its callers: `bundle exec activeimpact inspect app/services/orders/submit.rb --json`.
+
+## After a meaningful implementation increment
+- Compare with the saved observation: `bundle exec activeimpact snapshot --compare "$review_dir/before.json"`.
+- Trace changed callers and selected specs: `bundle exec activeimpact impact --base "$starting_sha" --explain`.
+- Review that evidence, then choose focused or broader verification.
+
+## Before reporting completion
+- Run `bundle exec activeimpact verify --base "$starting_sha" --impact` in a trusted project.
+- Repeat the snapshot comparison against the same `before.json` and review the full diff and remaining uncertainty.
+````
+
+The snapshot command's text overview is bounded. `--json` returns the complete
+compact snapshot and comparison; omit it when only saving a baseline so the
+full object does not need to enter the agent's context.
+
 | Command | Result |
 | --- | --- |
 | `plan` | List changed files, runnable specs and unmapped sources. Add `--json` for per-path mappings. |
 | `impact` | Extend the plan with transitive callers and their direct spec matches. Add `--json` for affected paths, reference locations and warnings. |
+| `snapshot` | Show a bounded architecture overview, optionally compare it and save one complete baseline JSON file. |
 | `check-size` | Check changed Ruby files under `app/` and `lib/`. New bodies allow 15 lines per method and 150 per class or module. |
 | `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection. |
 
@@ -54,6 +94,49 @@ versions of changed Ruby files in a single Git batch to find callers of renamed
 or deleted constants. It follows current references, so removed call sites and
 dynamic dispatch can be missing. Review unmapped files and test other affected
 behavior separately.
+
+Plans count unique selected spec files and eligible `*_spec.rb` files; they do
+not count examples or estimate coverage. Direct targets include the ordinary
+changed-path plan and its fallbacks. Additional targets come from reverse
+dependencies. Fallback causes retain both their raw match count and their
+unique contribution. The overlap count identifies targets selected for more
+than one reason without counting those files twice. `--explain` gives each
+target's direct or indirect reason and one deterministic shortest file-level
+caller path. A path is static
+reference evidence, not proof of runtime execution. `--verbose` prints the full
+path and warning lists; without it, `--explain` gives representative direct and
+additional targets. JSON always preserves the complete structured data.
+
+The near-full advisory is a display heuristic: it recommends the full RSpec
+suite when at least 80% of 20 or more eligible spec files are selected. It never
+truncates the plan or launches additional tests. Shared setup changes can also
+recommend a full suite: known global `.rspec` loads, bundle files, Rails boot
+and test setup are identified with their changed path. Conventional helpers
+and `spec/support` are not assumed to be globally loaded. `verify` prints the
+recommendation before running; an empty selection explicitly says RSpec was
+skipped. A recommendation does not change the command's exit status or run the
+suite automatically.
+
+Plan JSON includes `direct_targets`, `additional_targets`, `selection_evidence`
+and `fallback_causes` alongside the compatible `targets` and `mappings` fields.
+Each target's evidence records its source, selection reason, matching rule and
+chosen fallback. `warning_scope` groups detailed warnings as relevant, global
+or other; `warnings` keeps the full list. `verification_scope.changes` reports
+shared setup paths and whether the relationship is established, conventional
+or potential. These fields explain the static selection and do not claim test
+coverage.
+
+`impact --format markdown` provides a short static plan for a terminal or a CI
+step summary. Use either `--format markdown` or `--json`; the CLI rejects both
+at once. Existing `impact --json` and `verify --impact` remain supported.
+
+```yaml
+- name: Summarize change impact
+  run: bundle exec activeimpact impact --base origin/main --explain --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+This writes only to the workflow step summary; it does not post a comment or
+require repository write permissions.
 
 ### Size rules
 
@@ -115,10 +198,115 @@ bundle exec activeimpact verify --impact --coverage
 ```
 
 ActiveImpact sets `COVERAGE=1` and `COVERAGE_SNIPPETS=1` for RSpec. If all
-targets belong to one of `spec/models`, `spec/components` or `spec/interactions`,
+targets belong to one of `spec/models`, `spec/components`, `spec/interactions` or
+`spec/services`,
 it sets `COVERAGE_ONLY` to a recursive absolute glob for the corresponding
 `app/` directory. Otherwise it scopes the glob to the entire `app/` directory
 if present.
+
+CLI success returns exit status `0`; invalid input and analysis errors return
+`1`. `verify` propagates a failing hook or RSpec process status. Recommendations
+do not change the exit status or run the full suite. Quality scripts,
+system-spec preparation and coverage tooling are supplied by the host project.
+
+## Architecture over time
+
+`audit` works with no Git metadata and does not boot Rails. Its normal summary
+shows version, available Git provenance, discovery completeness, project totals,
+warning counts and a few review leads. When comparing, newly observed changes
+appear before unchanged project-wide leads. `summary.md` includes the full
+source-group table and investigation locations; `audit.json` retains the full
+graph and diagnostics. Both are versioned structured results. Saving an audit
+also writes a compact, versioned
+`architecture.json` snapshot intended for version control or CI artifacts. It
+contains project-relative group metrics, distinct static and dynamic
+cross-group relationships, test relationship counts, duplicate and reachability
+summaries, warning counts, completeness and optional revision/cleanliness
+provenance. Each group also records the highest-decision method's relative path,
+name, line and counts so a changed maximum can identify both its prior and
+current method. `snapshot_kind` marks the observation as structurally complete;
+`observation_counts` lets the reader reject accidentally truncated projections.
+The separate `complete` flag describes source discovery, not snapshot size.
+The snapshot contains no source bodies, absolute project path or full edge graph.
+
+The JSON contract is identified by `schema_version`, `analyzer_version`,
+`scope`, `grouping` and `metrics_version`; unsupported schema, scope, grouping
+or metric identifiers are rejected before report output. `complete` and
+`warnings` qualify the measurements. Top-level `totals` describe the indexed
+project; `groups` hold per-group measures and `parent_totals` hold overlapping
+rollups. `relationships` are distinct production links with `from`, `to` and
+`evidence` (`static` or `dynamic`); `test_relationships` stay separate.
+`duplicates` and `reachability` retain counts and a few duplicate examples.
+`review_leads` point to current locations for investigating dependencies and
+high-decision methods. `provenance` records a repository revision and clean,
+dirty or unknown worktree state when Git can provide it. Metric units are
+documented below; identifiers change when that contract changes.
+
+```sh
+bundle exec activeimpact audit --output reports/before
+# After making a change, write a fresh output directory.
+bundle exec activeimpact audit --compare reports/before/architecture.json --output reports/after
+```
+
+The comparison reports added, removed and continuing groups, before/after
+values, signed deltas and percentages only when the baseline is nonzero. It
+shows warning-count changes by kind, calls out changed dependency relationships
+and derives a current example file from the live graph. Missing groups are
+described as added or removed; they are not treated as zero-valued continuing
+groups. When either snapshot is
+incomplete, lower counts cannot be read as improvement. Analyzer versions may
+change while a compatible metric schema remains comparable. A malformed or
+incompatible explicit snapshot fails before report output is created. Snapshots
+compare two observations; they do not infer history, intent or a forecast.
+
+Project totals count each indexed file once. Application and library totals
+cover Ruby source; tests, templates, configuration, migrations and other
+inputs are shown separately. `tests` is the aggregate `spec/` and `test/` input;
+`specs` counts `*_spec.rb`, while `test_support` counts other indexed `spec/`
+files and conventional `test/support` and `test/fixtures` files. These are
+overlays on the aggregate. Group physical lines count file lines, while method
+lines are body lines. Audit JSON and `inventory.tsv` include distinct production
+caller files, production dependency files and incoming test-reference files.
+Per-group dependency counts are unique directed source-group relationships,
+with self-links and repeated call sites removed. Test references and dynamic
+references remain separate. Parent totals overlap their child groups and are
+never added to project totals. Reachability,
+duplicates and missing-reference classifications remain review signals, not
+debt scores or evidence that code can safely be removed. The default method
+body threshold is 15 lines.
+
+Grouping uses the existing top-level source areas (`app/<area>`, `lib`,
+`config`, `db`, `spec`, `test`, and other indexed inputs) and preserves
+`app/interactions/<domain>` as a nested group. This works with regular Rails
+applications, Rails API-only applications, and Ruby projects organized under
+`lib/`; Rails views are optional. API-only projects can use conventional
+`app/services` groups and `ActionController::API` controllers without any
+special configuration in the gem. This follows the documented [Rails API-only
+application setup](https://guides.rubyonrails.org/api_app.html); analysis also
+uses the source files and conventions described by the
+[Rails API reference](https://api.rubyonrails.org/).
+Analysis is based on indexed source and literal framework conventions, not a
+Rails boot.
+
+### Compact snapshots
+
+`snapshot [ROOT]` prints a bounded overview with the analyzer version,
+provenance, completeness, relevant totals, ranked leads and warning kinds.
+During comparison it prints changed groups and relationships before current
+hotspots. Use `--json` for one compact JSON value containing `schema_version`,
+the complete `snapshot`, and an optional `comparison`.
+
+`--save PATH` writes only the comparable architecture snapshot, without the
+detail report tree. It writes to a new path atomically and refuses to replace an
+existing file. The default text overview stays bounded; `--json --save` also
+prints the full snapshot. Keep the baseline outside the analyzed project.
+
+`--compare PATH` accepts either a snapshot saved by this command or
+`architecture.json` from `audit --output DIR`. The two formats are
+interchangeable. Invalid or truncated inputs, a missing baseline and a save path
+that collides with its comparison input fail before writing. Audit remains the
+full exploration command; `audit --compare PATH --output DIR` saves the graph,
+diagnostics and per-group reports with the same comparison.
 
 ## Inspect a project
 
@@ -127,12 +315,14 @@ counts, including nested types and singleton methods. It accepts a file or
 directory and defaults to the current directory. The Ruby API is
 `ActiveImpact.scan(path)`. Invalid input or a parse error prevents partial output.
 
-`audit [ROOT]` prints a short summary, including incomplete files and warning
-counts. Add `--verbose` to print every warning and file classification, or
-`--json` for the full graph and method metrics. With `--output DIR`, the summary
-points to the saved report. The new directory contains `audit.json`, `summary.md`
-and four reports for each source group. Interaction domains share the same index.
-Use a fresh directory for each run. JSON takes precedence over verbose output.
+`audit [ROOT]` prints a short summary, including architecture leads, incomplete
+files and warning counts. Add `--verbose` to print every warning and file
+classification, or `--json` for the full graph and method metrics. Use
+`--compare architecture.json` to compare a prior compatible snapshot in text,
+JSON or saved reports. With `--output DIR`, a fresh report directory contains
+`audit.json`, `architecture.json`, `summary.md` and four detail reports for
+each source group. Interaction domains share the same index. Existing output
+directories are never overwritten. JSON output remains machine-readable.
 
 | Report | What to look for |
 | --- | --- |
@@ -171,6 +361,25 @@ body text of at least three counted lines outside tests. Both are review aids.
 lookup or `no_reference_in_scope` result is inconclusive. Check callbacks,
 framework conventions, queues, configuration and stored names. ActiveImpact
 never deletes or rewrites the code it analyzes.
+
+`inspect PATH` reuses one current index and graph without requiring Git history
+or writing a report. It reports constants, classification, incoming production
+callers and test references, outgoing dependencies with locations and evidence,
+spec convention matches, local warnings and methods ranked by decisions and
+body lines. Text output is bounded; `--json` retains the structured evidence.
+Directories, missing, excluded, unsupported, unsafe and out-of-root paths are
+rejected. Inspected files are never loaded or executed.
+
+```sh
+# Plain Ruby
+bundle exec activeimpact inspect lib/catalog.rb
+
+# Rails application or API-only application
+bundle exec activeimpact inspect app/services/orders/submit.rb --json
+```
+
+The first example uses a generic library file; the second works whether or not
+the Rails project has views.
 
 ## Development
 

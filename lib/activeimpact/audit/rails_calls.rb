@@ -80,7 +80,7 @@ module ActiveImpact
       end
 
       def warn_dynamic(node)
-        @warnings << "#{@path}:#{node.location.start_line}: unresolved #{node.name}"
+        @warnings << Diagnostic.new(@path, node.location.start_line, :unresolved_dynamic_reference, "unresolved #{node.name}")
       end
     end
   end

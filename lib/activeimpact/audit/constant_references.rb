@@ -72,7 +72,7 @@ module ActiveImpact
         if prefix
           references << Reference.new(:contextual, [prefix, *parts].join("::"), node.location.start_line, scopes)
         else
-          warnings << "#{@path}:#{node.location.start_line}: dynamic constant path"
+          warnings << Diagnostic.new(@path, node.location.start_line, :dynamic_reference, "dynamic constant path")
           visit(root)
         end
       end
@@ -95,7 +95,7 @@ module ActiveImpact
           scopes = (prefix && node.receiver) ? @nesting.reverse : []
           references << Reference.new(:dynamic, [prefix, name].compact.join("::"), node.location.start_line, scopes)
         else
-          warnings << "#{@path}:#{node.location.start_line}: unresolved const_get"
+          warnings << Diagnostic.new(@path, node.location.start_line, :unresolved_dynamic_reference, "unresolved const_get")
         end
       end
     end

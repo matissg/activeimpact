@@ -1,13 +1,21 @@
 # frozen_string_literal: true
 
+require_relative "audit/diagnostic"
 require_relative "audit/rails_calls"
 require_relative "audit/ruby_facts"
 require_relative "audit/index"
 require_relative "audit/templates"
 require_relative "audit/graph"
+require_relative "audit/source_group"
+require_relative "audit/architecture"
+require_relative "audit/architecture_snapshot"
+require_relative "audit/comparison"
+require_relative "audit/inspection"
+require_relative "spec_plan"
 
 module ActiveImpact
   class Audit
+    SCHEMA_VERSION = 1
     LIMITATIONS = [
       "Static evidence requires manual review before removal. Absence of a reference cannot establish non-use.",
       "Routes, templates, scheduled jobs and call effects use bounded conventions. Dynamic dispatch can hide callers.",
@@ -24,12 +32,13 @@ module ActiveImpact
       changes.previous_sources.each do |path, source|
         RubyFacts.new(source, path).constants.each { |name| historical[name] << path }
       rescue ArgumentError => error
-        index.warnings << "Baseline #{error.message}"
+        index.warn(path: path, kind: :baseline_parse, message: "Baseline #{error.message}")
       end
       graph = Graph.new(index, historical: historical)
-      affected = graph.affected(changes.paths)
+      affected, predecessors = graph.affected_with_predecessors(changes.paths)
       edges = graph.edges.select { |edge| affected.include?(edge[:target]) }
-      {affected: affected.to_a.sort, edges: edges, warnings: index.warnings.uniq, limitations: LIMITATIONS}
+      {affected: affected.to_a.sort, edges: edges, warnings: index.warnings.uniq,
+       predecessors: predecessors, warning_details: index.warning_details.uniq.map(&:to_h), limitations: LIMITATIONS}
     end
 
     def initialize(root)
@@ -40,16 +49,37 @@ module ActiveImpact
 
     def report
       files = @index.files.map do |path, row|
-        row.merge(classification: classification(path, row))
+        row.merge(classification: classification(path, row), **file_relationship_counts(path))
       end
+      complete = files.none? { |file| file[:incomplete] }
+      architecture = Architecture.new(files: files, edges: @graph.edges, duplicates: @index.duplicates,
+        diagnostics: @index.warning_details.uniq.map(&:to_h), complete: complete,
+        provenance: Architecture.provenance(@index.root)).to_h
       {
-        complete: files.none? { |file| file[:incomplete] },
+        schema_version: SCHEMA_VERSION,
+        complete: complete,
         files: files, edges: @graph.edges, duplicates: @index.duplicates,
-        warnings: @index.warnings.uniq, limitations: LIMITATIONS
+        warnings: @index.warnings.uniq, warning_details: @index.warning_details.uniq.map(&:to_h),
+        architecture: architecture, limitations: LIMITATIONS
       }
     end
 
+    def inspect(path)
+      Inspection.new(index: @index, graph: @graph,
+        classifier: method(:classification)).call(path)
+    end
+
     private
+
+    def file_relationship_counts(path)
+      incoming = @graph.incoming.fetch(path, [])
+      outgoing = @graph.outgoing.fetch(path, [])
+      {
+        production_caller_files: incoming.reject { |edge| Audit.test?(edge[:source]) }.map { |edge| edge[:source] }.uniq.size,
+        production_dependency_files: outgoing.reject { |edge| Audit.test?(edge[:target]) }.map { |edge| edge[:target] }.uniq.size,
+        test_reference_files: incoming.select { |edge| Audit.test?(edge[:source]) }.map { |edge| edge[:source] }.uniq.size
+      }
+    end
 
     def classification(path, row)
       return :incomplete if row[:incomplete]

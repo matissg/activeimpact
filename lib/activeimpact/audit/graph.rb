@@ -4,7 +4,7 @@ module ActiveImpact
   class Audit
     class Graph
       EDGE_KINDS = {partial: :render, template: :render, contextual: :dynamic}.freeze
-      attr_reader :edges, :incoming
+      attr_reader :edges, :incoming, :outgoing
 
       def initialize(index, historical: {})
         @index = index
@@ -25,8 +25,19 @@ module ActiveImpact
         walk(seeds, @outgoing, :target) { |edge| edge[:kind] != :dynamic }
       end
 
-      def affected(paths)
-        walk(paths, incoming, :source) { true }
+      def affected_with_predecessors(paths)
+        seen = paths.uniq.sort.to_set
+        predecessors = {}
+        queue = seen.to_a
+        queue.each do |path|
+          ordered_incoming(path).each do |edge|
+            source = edge[:source]
+            next unless seen.add?(source)
+            predecessors[source] = edge
+            queue << source
+          end
+        end
+        [seen, predecessors]
       end
 
       private
@@ -43,21 +54,33 @@ module ActiveImpact
         seen
       end
 
+      def ordered_incoming(path)
+        incoming.fetch(path, []).sort_by { |edge| [edge[:source], edge[:line] || 0, edge[:kind].to_s, edge[:detail].to_s] }
+      end
+
       def build_edges
-        result = []
-        @index.references.each do |path, refs|
-          refs.each do |ref|
-            targets(path, ref).each do |target|
-              next if target == path
-              kind = EDGE_KINDS.fetch(ref.kind, ref.kind)
-              result << {source: path, line: ref.line, target: target, kind: kind, detail: ref.name}
-            end
-          end
+        (reference_edges + template_edges).uniq
+      end
+
+      def reference_edges
+        @index.references.flat_map do |path, refs|
+          refs.flat_map { |ref| targets(path, ref).filter_map { |target| edge(path, ref, target) } }
         end
+      end
+
+      def edge(path, ref, target)
+        return if target == path
+        {source: path, line: ref.line, target: target, kind: EDGE_KINDS.fetch(ref.kind, ref.kind),
+         detail: ref.name, historical: !@index.files.key?(target)}
+      end
+
+      def template_edges
+        edges = []
         @templates.each_owner do |source, target, kind, line|
-          result << {source: source, line: line, target: target, kind: kind, detail: target}
+          edges << {source: source, line: line, target: target, kind: kind, detail: target,
+            historical: !@index.files.key?(target)}
         end
-        result.uniq
+        edges
       end
 
       def targets(path, ref)
@@ -65,9 +88,7 @@ module ActiveImpact
         when :require, :require_relative
           required_file(path, ref)
         when :contextual
-          matches = constant_paths(ref)
-          @index.warnings << "#{path}:#{ref.line}: unresolved constant #{ref.name}" if matches.empty?
-          matches
+          contextual_targets(path, ref)
         when :route
           @index.files.key?(ref.name) ? [ref.name] : []
         when :partial, :template, :layout
@@ -75,6 +96,12 @@ module ActiveImpact
         else
           constant_paths(ref)
         end
+      end
+
+      def contextual_targets(path, ref)
+        matches = constant_paths(ref)
+        @index.warn(path: path, line: ref.line, kind: :unresolved_constant, message: "unresolved constant #{ref.name}") if matches.empty?
+        matches
       end
 
       def required_file(path, ref)

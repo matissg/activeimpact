@@ -5,18 +5,26 @@ module ActiveImpact
     class Index
       SOURCE_GLOBS = %w[{app,lib,config,db,spec,test}/**/*.{rb,rake,erb,haml,slim} {bin,exe}/**/* config/recurring.yml].freeze
 
-      attr_reader :files, :references, :warnings, :duplicates
+      attr_reader :root, :files, :references, :warning_details, :duplicates
 
       def initialize(root)
         @root = File.realpath(root)
         raise ArgumentError, "Expected a project directory" unless File.directory?(@root)
         @files = {}
         @references = {}
-        @warnings = []
+        @warning_details = []
         @bodies = Hash.new { |hash, key| hash[key] = [] }
         source_paths.each { |path| index(path) }
         @duplicates = @bodies.values.select { |locations| locations.size > 1 }
         @bodies.clear
+      end
+
+      def warnings
+        warning_details.map(&:to_s)
+      end
+
+      def warn(path:, kind:, message:, line: nil)
+        warning_details << Diagnostic.new(path, line, kind, message)
       end
 
       private
@@ -31,7 +39,16 @@ module ActiveImpact
 
       def index(path)
         row = {path: path, lines: 0, constants: [], methods: [], effects: []}
-        source = read_source(path)
+        process_source(path, row, read_source(path))
+      rescue ArgumentError => error
+        files[path] = row
+        incomplete(row, error.message.delete_prefix("#{path}: "), :parse_failure)
+      rescue EncodingError, SystemCallError => error
+        files[path] = row
+        incomplete(row, error.message.delete_prefix("#{path}: "), :read_failure)
+      end
+
+      def process_source(path, row, source)
         return unless source
         files[path] = row
         row[:lines] = source.each_line.count
@@ -41,9 +58,6 @@ module ActiveImpact
         when ".haml", ".slim" then incomplete(row, "template body not analyzed")
         else ruby(path, source, row)
         end
-      rescue ArgumentError, EncodingError, SystemCallError => error
-        files[path] = row
-        incomplete(row, error.message.delete_prefix("#{path}: "))
       end
 
       def read_source(path)
@@ -60,7 +74,7 @@ module ActiveImpact
         facts = RubyFacts.new(source, path)
         row.merge!(constants: facts.constants, methods: facts.metrics, effects: facts.effects.to_a.sort)
         references[path] = facts.references.uniq
-        warnings.concat(facts.warnings)
+        warning_details.concat(facts.warnings)
         facts.fingerprints.each { |line, key| @bodies[key] << "#{path}:#{line}" } unless Audit.test?(path)
       end
 
@@ -89,9 +103,9 @@ module ActiveImpact
         end
       end
 
-      def incomplete(row, reason)
+      def incomplete(row, reason, kind = :unsupported_template)
         row[:incomplete] = true
-        warnings << "#{row[:path]}: #{reason}"
+        warn(path: row[:path], kind: kind, message: reason)
       end
     end
   end

@@ -30,7 +30,7 @@ module ActiveImpact
       env = {"COVERAGE" => "1", "COVERAGE_SNIPPETS" => "1"}
       categories = @plan.targets.map { |path| path.split("/")[1] }.uniq
       category = categories.first
-      scope = if categories.one? && %w[models components interactions].include?(category)
+      scope = if categories.one? && %w[models components interactions services].include?(category)
         "app/#{category}"
       elsif File.directory?(File.join(@changes.root, "app"))
         "app"
