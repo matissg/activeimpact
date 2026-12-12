@@ -6,7 +6,11 @@
 - Add `inspect` for bounded file-level caller, dependency, spec-convention and uncertainty evidence without Git history.
 - Explain direct and reverse-dependency spec selection, scope warnings to affected paths, report broad-selection and shared-setup advisories, and add Markdown impact plans.
 - Support ordinary Rails applications, Rails API-only applications and Ruby projects organized under `lib/`; analysis remains static and does not boot Rails.
-- Keep verification target selection and hook behavior intact while making recommendation and skipped-test state explicit.
+- Share verification advice across formats and preserve missing or renamed RSpec setup evidence, including when verification skips RSpec.
+- Preserve historical constant ownership and distinct incoming and outgoing relationship changes, even when group size stays flat.
+- Add opt-in bounded JSON for snapshot, inspect, plan and impact while keeping a complete comparable baseline on disk.
+- Exclude linked and non-regular project files from discovery and revalidate RSpec targets after preparation.
+- Restore the existing Ruby verification and spec-plan imports and ordinary object inspection.
 
 ## 0.1.0.alpha.3
 
