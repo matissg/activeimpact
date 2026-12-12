@@ -65,13 +65,21 @@ module ActiveImpact
       end
 
       def erb_code(source)
-        source.split(/(<%.*?%>)/m).map do |part|
-          if part.start_with?("<%") && !part.start_with?("<%#", "<%%")
-            part.sub(/\A<%[-=]*/, "").sub(/-?%>\z/, ";")
+        code = +"".b
+        offset = 0
+        while (opening = source.index("<%", offset))
+          code << "\n" * source[offset...opening].count("\n")
+          closing = source.index("%>", opening + 2)
+          raise ArgumentError, "unterminated ERB tag at line #{code.count("\n") + 1}" unless closing
+          tag = source[(opening + 2)...closing]
+          if tag.start_with?("#", "%")
+            code << "\n" * tag.count("\n")
           else
-            "\n" * part.count("\n")
+            code << tag.sub(/\A(?:==?|-)/, "").delete_suffix("-") << ";"
           end
-        end.join
+          offset = closing + 2
+        end
+        code
       end
 
       def schedule(path, source)

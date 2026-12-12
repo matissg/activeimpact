@@ -28,7 +28,9 @@ module ActiveImpact
         @fingerprints = {}
         @assignments = []
         @routes = RailsCalls.new(path, references, warnings)
-        super
+        # A template runs inside a rendering method, where yield is valid.
+        options = path.end_with?(".erb") ? {scopes: [[]]} : {}
+        super(source, path, **options)
       end
 
       def constants

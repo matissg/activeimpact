@@ -5,8 +5,8 @@ module ActiveImpact
     Definition = Data.define(:kind, :name, :line, :lines, :namespace)
     attr_reader :entries
 
-    def initialize(source, path)
-      parsed = Prism.parse(source, filepath: path)
+    def initialize(source, path, **options)
+      parsed = Prism.parse(source, filepath: path, **options)
       raise ArgumentError, "#{path}: #{parsed.errors.first.message}" unless parsed.success?
 
       @entries = []
