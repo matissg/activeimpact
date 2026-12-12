@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.alpha.3
+
+- Summarize audits by default, including when saving reports. Use `--verbose` for the previous full listing.
+- Parse ERB layouts with `yield`, preserve line numbers and report unclosed tags.
+- Track namespaced constant lookups, qualified assignments, instance `self.class` and RSpec `described_class` references.
+- Follow scoped routes and explicit Devise mappings. Separate templates from partials and link layouts and directory sidecars.
+- Keep unresolved lookups visible and classify conventional task and Devise view files separately.
+
 ## 0.1.0.alpha.2
 
 - Add Git-aware size checks, focused RSpec plans and verification with optional project hooks.

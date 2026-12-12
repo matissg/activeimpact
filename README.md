@@ -93,10 +93,12 @@ counts, including nested types and singleton methods. It accepts a file or
 directory and defaults to the current directory. The Ruby API is
 `ActiveImpact.scan(path)`. Invalid input or a parse error prevents partial output.
 
-`audit [ROOT]` prints file classifications and warnings. Use `--json` for the
-full graph and method metrics. With `--output DIR`, ActiveImpact creates a new
-directory containing `audit.json`, `summary.md`, and four reports for each source
-group. Interaction domains share the same index.
+`audit [ROOT]` prints a short summary, including incomplete files and warning
+counts. Add `--verbose` to print every warning and file classification, or
+`--json` for the full graph and method metrics. With `--output DIR`, the summary
+points to the saved report. The new directory contains `audit.json`, `summary.md`
+and four reports for each source group. Interaction domains share the same index.
+Use a fresh directory for each run. JSON takes precedence over verbose output.
 
 | Report | What to look for |
 | --- | --- |
@@ -111,12 +113,21 @@ and `test`, Ruby scripts in `bin` and `exe`, and literal job classes in
 Slim files are inventoried with an incomplete flag. Syntax and read failures
 also set `complete` to false. Check warnings even when parsing completed.
 
-A reachable file has a static path from a recognized entry point. References
-include nested Ruby constants, literal Rails routes, implicit controller and
-mailer templates, explicit renders and component sidecars. Metaprogramming,
-custom inflections, dynamically built routes and template expressions can
-escape discovery. The graph operates at file level. It does not prove which
-methods ran or which effects occurred.
+A reachable file has a static path from a recognized entry point. Rails routes
+support literal namespaces, module scopes, controller overrides, common singular
+resources and explicit Devise controller mappings. ERB runs through the parser
+in a rendering scope so layouts can use `yield`. The graph distinguishes partials,
+templates, literal controller and mailer layouts, and component sidecars.
+Devise views and Rake task files without stronger evidence are marked as framework
+conventions.
+
+Literal constant lookups, `self.class::Name` in instance methods and
+`described_class::Name` in RSpec groups can produce dynamic edges. These count
+toward change impact and spec selection but cannot establish static reachability.
+Unresolved contextual names are reported for review. The analysis does not boot
+Rails. Runtime dispatch, inherited constants, irregular inflections and dynamically
+built routes or templates can escape discovery. File-level reachability does not
+prove which methods ran or which effects occurred.
 
 Decision counts include conditionals, loops, case arms, rescue clauses,
 short-circuit operators and safe navigation. Duplicate groups identify matching
@@ -132,3 +143,9 @@ never deletes or rewrites the code it analyzes.
 Run `bundle exec rake` for RSpec and Standard Ruby. Build locally with
 `bundle exec rake build`. See [contributing expectations](CODE_OF_CONDUCT.md)
 and the [MIT license](LICENSE.txt).
+
+To benchmark local checkouts, run
+`bundle exec ruby -Ilib benchmark/audit.rb /path/to/app /path/to/another`.
+Each JSON line records elapsed analysis time, discovery counts and distinct
+routed controllers. Compare repeated runs on the same working trees. Times
+exclude startup and report writing. Counts alone cannot measure accuracy.
