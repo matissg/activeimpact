@@ -2,8 +2,6 @@
 
 module ActiveImpact
   class Audit::Inspection
-    EXCLUDED = %w[app/assets/ app/javascript/ spec/fixtures/ test/fixtures/].freeze
-
     def initialize(index:, graph:, classifier:)
       @index, @graph, @classifier = index, graph, classifier
     end
@@ -47,7 +45,7 @@ module ActiveImpact
 
     def validate_indexed(path)
       return path if @index.files.key?(path)
-      reason = (EXCLUDED.any? { |prefix| path.start_with?(prefix) }) ? "Inspect path is excluded from analysis" : "Inspect path has an unsupported file type"
+      reason = path.start_with?(*Audit::Index::EXCLUDED) ? "Inspect path is excluded from analysis" : "Inspect path has an unsupported file type"
       raise ArgumentError, reason
     end
 

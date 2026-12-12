@@ -11,14 +11,31 @@ module ActiveImpact
       false
     end
 
-    def self.glob(root, directory, pattern)
-      return [] unless directory == "." || File.lstat(File.join(root, directory)).directory?
-      prefix = (directory == ".") ? "" : "#{directory}/"
-      # Recursive glob skips symlinked descendants once the starting directory is checked.
-      Dir.glob("#{prefix}#{pattern}", base: root).select { |path| regular?(File.join(root, path)) }
-    rescue Errno::ENOENT, Errno::ENOTDIR, Errno::EACCES
-      []
+    # Dir.glob silently skips unreadable directories. Let traversal errors reach
+    # the caller so partial trees cannot look like complete results.
+    def self.glob(root, directory, pattern, exclude: [])
+      return [] unless directory == "." || directory?(File.join(root, directory))
+      pending = [(directory == ".") ? "" : directory]
+      files = []
+      until pending.empty?
+        parent = pending.pop
+        Dir.each_child(File.join(root, parent)) do |name|
+          next if name.start_with?(".")
+          path = parent.empty? ? name : File.join(parent, name)
+          stat = File.lstat(File.join(root, path))
+          pending << path if stat.directory? && !exclude.include?("#{path}/")
+          files << path if stat.file? && File.fnmatch?(pattern, path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
+        end
+      end
+      files.sort
     end
+
+    def self.directory?(file)
+      File.lstat(file).directory?
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      false
+    end
+    private_class_method :directory?
 
     def self.regular?(file)
       File.lstat(file).file?

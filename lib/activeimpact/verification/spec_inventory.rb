@@ -10,7 +10,7 @@ module ActiveImpact
 
     def initialize(root)
       @root = File.realpath(root)
-      @paths = ProjectFiles.glob(@root, "spec", "**/*_spec.rb").reject { |path| path.start_with?(*EXCLUDED) }
+      @paths = ProjectFiles.glob(@root, "spec", "**/*_spec.rb", exclude: EXCLUDED)
       @specs = @paths.to_set
       @by_directory = group_by_directory
     end

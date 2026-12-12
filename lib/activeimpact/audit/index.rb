@@ -4,6 +4,7 @@ module ActiveImpact
   class Audit
     class Index
       SOURCE_DIRECTORIES = %w[app lib config db spec test].freeze
+      EXCLUDED = %w[app/assets/ app/javascript/ spec/fixtures/ test/fixtures/].freeze
 
       attr_reader :root, :files, :references, :warning_details, :duplicates
 
@@ -30,10 +31,10 @@ module ActiveImpact
       private
 
       def source_paths
-        paths = SOURCE_DIRECTORIES.flat_map { |dir| ProjectFiles.glob(@root, dir, "**/*.{rb,rake,erb,haml,slim}") }
+        paths = SOURCE_DIRECTORIES.flat_map { |dir| ProjectFiles.glob(@root, dir, "**/*.{rb,rake,erb,haml,slim}", exclude: EXCLUDED) }
         %w[bin exe].each { |dir| paths.concat(ProjectFiles.glob(@root, dir, "**/*")) }
         paths << "config/recurring.yml" if ProjectFiles.file?(@root, "config/recurring.yml")
-        paths.sort.reject { |path| path.start_with?("app/assets/", "app/javascript/", "spec/fixtures/", "test/fixtures/") }
+        paths.sort
       end
 
       def index(path)

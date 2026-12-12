@@ -230,6 +230,8 @@ current method. `snapshot_kind` marks the observation as structurally complete;
 `observation_counts` lets the reader reject accidentally truncated projections.
 The separate `complete` flag describes source discovery, not snapshot size.
 The snapshot contains no source bodies, absolute project path or full edge graph.
+Computed method owners use a `<dynamic>` label. Check the file and line to
+distinguish methods with the same label.
 
 The JSON contract is identified by `schema_version`, `analyzer_version`,
 `scope`, `grouping` and `metrics_version`; unsupported schema, scope, grouping
@@ -340,7 +342,9 @@ directory and defaults to the current directory. The Ruby API is
 An explicitly supplied directory establishes the analyzed root at its real
 location. A directly supplied Ruby file must be regular and cannot itself be
 a symlink. Discovery skips symlinked files and directories below the root,
-including a symlinked `spec/`. Inspection accepts project-relative paths and
+including a symlinked `spec/`. If a directory in scope cannot be enumerated,
+the command fails before reporting totals or saving a baseline.
+Inspection accepts project-relative paths and
 absolute paths within the canonical root. Analyze a stable worktree for
 consistent results across planning and verification.
 

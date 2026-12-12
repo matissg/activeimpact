@@ -25,18 +25,14 @@ module ActiveImpact
 
     def visit_singleton_class_node(node)
       previous = @singleton
-      @singleton = node.expression.is_a?(Prism::SelfNode) ? owner : node.expression.slice
+      @singleton = owner_name(node.expression)
       visit(node.body)
       @singleton = previous
     end
 
     def visit_def_node(node)
       receiver = node.receiver
-      target = if receiver.is_a?(Prism::SelfNode)
-        owner
-      else
-        receiver&.slice || @singleton
-      end
+      target = receiver ? owner_name(receiver) : @singleton
       name = target ? "#{target}.#{node.name}" : "#{owner}##{node.name}"
       measure(node, :method, name)
       super
@@ -48,8 +44,24 @@ module ActiveImpact
       @nesting.last || ""
     end
 
+    # Receiver expressions can include arbitrary source text and literal values.
+    def owner_name(node)
+      case node
+      when Prism::SelfNode then owner
+      when Prism::ConstantPathNode then node.full_name
+      when Prism::CallNode then node.variable_call? ? node.name.to_s : "<dynamic>"
+      when Prism::ConstantReadNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode,
+           Prism::ClassVariableReadNode, Prism::GlobalVariableReadNode
+        node.name.to_s
+      else
+        "<dynamic>"
+      end
+    rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError
+      "<dynamic>::#{node.name}"
+    end
+
     def visit_type(node, kind)
-      name = node.constant_path.slice
+      name = owner_name(node.constant_path)
       full_name = (owner.empty? || name.start_with?("::")) ? name.delete_prefix("::") : "#{owner}::#{name}"
       measure(node, kind, full_name)
       previous = @singleton

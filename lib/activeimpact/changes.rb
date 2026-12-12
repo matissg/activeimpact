@@ -23,7 +23,9 @@ module ActiveImpact
     end
 
     def previous_rspec_options
-      baseline_sources[".rspec"] if @originals.key?(".rspec")
+      return unless @originals.key?(".rspec")
+      # Blobs are read as bytes. Match the encoding of Git paths and File.read.
+      baseline_sources.fetch(".rspec").dup.force_encoding(Encoding.default_external)
     end
 
     def previous_sources
