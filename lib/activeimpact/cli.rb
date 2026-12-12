@@ -2,14 +2,6 @@
 
 require "optparse"
 require "json"
-require_relative "changes"
-require_relative "size_check"
-require_relative "spec_plan"
-require_relative "verification"
-require_relative "verification_scope"
-require_relative "plan_formatter"
-require_relative "audit_command"
-require_relative "inspect_command"
 
 module ActiveImpact
   class CLI
@@ -18,7 +10,7 @@ module ActiveImpact
         scan [PATH]       Inventory Ruby files by size
         audit [ROOT]      Report Ruby and Rails references and review evidence
         snapshot [ROOT]   Show and optionally save a compact architecture baseline
-        inspect PATH     Explain references around one indexed file
+        inspect PATH      Explain references around one indexed file
         check-size        Reject new or growing oversized Ruby definitions
         plan              Show changed files and mapped RSpec targets
         impact            Trace changes to callers and related specs
@@ -33,9 +25,9 @@ module ActiveImpact
       in ["version" | "--version" | "-v"] then puts VERSION
       in ["--help" | "-h"] | [] then puts USAGE
       in ["scan", *options] then scan(options)
-      in ["audit", *options] then AuditCommand.new.run(options)
+      in ["audit", *options] then audit(options)
       in ["snapshot", *options] then snapshot(options)
-      in ["inspect", *options] then InspectCommand.new.run(options)
+      in ["inspect", *options] then inspect(options)
       in ["check-size" | "plan" | "impact" | "verify" => command, *options] then changed(command, options)
       else raise ArgumentError, USAGE
       end
@@ -47,9 +39,19 @@ module ActiveImpact
 
     private
 
+    def audit(args)
+      require_relative "commands/audit"
+      Commands::Audit.new.run(args)
+    end
+
+    def inspect(args)
+      require_relative "commands/inspect"
+      Commands::Inspect.new.run(args)
+    end
+
     def snapshot(args)
-      require_relative "snapshot_command"
-      SnapshotCommand.new.run(args)
+      require_relative "commands/snapshot"
+      Commands::Snapshot.new.run(args)
     end
 
     def scan(args)
@@ -62,20 +64,32 @@ module ActiveImpact
 
     def changed(command, args)
       options = parse(command, args)
+      require_relative "changes"
       changes = Changes.new(base: options[:base])
-      if %w[check-size verify].include?(command)
-        violations = SizeCheck.new(changes, **options[:limits]).violations
-        raise ArgumentError, violations.join("\n") if violations.any?
-        puts "Ruby size check passed against #{changes.base}"
-      end
+      check_size(command, changes, options)
       return if command == "check-size"
-      require_relative "audit" if options[:impact]
+      load_plan_support(options)
       impact = options[:impact] ? Audit.impact(changes) : {}
-      plan = SpecPlan.new(root: changes.root, paths: changes.paths, affected: impact.fetch(:affected, []),
+      plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths, affected: impact.fetch(:affected, []),
         predecessors: impact.fetch(:predecessors, {}))
-      scope = VerificationScope.new(root: changes.root, paths: changes.paths)
+      scope = Verification::Scope.new(root: changes.root, paths: changes.paths)
       print_plan(changes, plan, options, impact, scope)
-      Verification.new(changes, plan, **options[:hooks]).run if command == "verify"
+      Verification::Runner.new(changes, plan, **options[:hooks]).run if command == "verify"
+    end
+
+    def check_size(command, changes, options)
+      return unless %w[check-size verify].include?(command)
+      require_relative "size_check"
+      violations = SizeCheck.new(changes, **options[:limits]).violations
+      raise ArgumentError, violations.join("\n") if violations.any?
+      puts "Ruby size check passed against #{changes.base}"
+    end
+
+    def load_plan_support(options)
+      require_relative "verification/spec_plan"
+      require_relative "verification/scope"
+      require_relative "presentation/plan_formatter"
+      require_relative "audit" if options[:impact]
     end
 
     def parse(command, args)
@@ -115,7 +129,7 @@ module ActiveImpact
     end
 
     def print_plan(changes, plan, options, impact, scope)
-      formatter = PlanFormatter.new(changes: changes, plan: plan, impact: impact,
+      formatter = Presentation::PlanFormatter.new(changes: changes, plan: plan, impact: impact,
         verification_scope: scope, format: options[:format] || "text", json: options[:json],
         verbose: options[:verbose], explain: options[:explain])
       puts formatter.render

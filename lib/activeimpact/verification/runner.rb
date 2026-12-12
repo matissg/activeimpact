@@ -2,6 +2,11 @@
 
 module ActiveImpact
   class Verification
+    # Keep the original constructor identity while exposing its verification role.
+    # standard:disable Naming/ConstantName
+    Runner = self
+    # standard:enable Naming/ConstantName
+
     def initialize(changes, plan, quality: nil, prepare: nil, coverage: false)
       @changes = changes
       @plan = plan

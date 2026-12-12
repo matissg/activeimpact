@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
-require_relative "../support/repository"
+require_relative "../../support/repository"
 
 RSpec.describe "Change impact" do
   include_context "a Git project"

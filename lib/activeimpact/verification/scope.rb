@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 require "shellwords"
+require_relative "runner"
 
 module ActiveImpact
-  class VerificationScope
+  class Verification::Scope
     HELPERS = %w[spec/spec_helper.rb spec/rails_helper.rb spec_helper.rb rails_helper.rb].freeze
 
     def initialize(root:, paths:)

@@ -13,21 +13,19 @@ module ActiveImpact
       file = @index.files.fetch(path)
       incoming = @graph.incoming.fetch(path, [])
       outgoing = @graph.outgoing.fetch(path, [])
-      plan = SpecPlan.new(root: @index.root, paths: [path])
-      result(path, file, incoming, outgoing, plan)
+      result(path, file, incoming, outgoing)
     end
 
     private
 
-    def result(path, file, incoming, outgoing, plan)
+    def result(path, file, incoming, outgoing)
       {
         schema_version: 1,
         path: path, constants: file[:constants], classification: @classifier.call(path, file),
         incoming_production_callers: grouped(incoming.reject { |edge| Audit.test?(edge[:source]) }, :source),
         incoming_test_references: grouped(incoming.select { |edge| Audit.test?(edge[:source]) }, :source),
         outgoing_dependencies: grouped(outgoing, :target),
-        reference_locations: locations(incoming, outgoing), spec_matches: plan.selection_evidence,
-        fallback_causes: plan.fallback_causes, methods: ranked_methods(file),
+        reference_locations: locations(incoming, outgoing), methods: ranked_methods(file),
         discovery: discovery(file), local_uncertainty: uncertainty(path)
       }
     end

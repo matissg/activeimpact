@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "json"
-require "activeimpact/verification_scope"
-require_relative "../support/repository"
+require "activeimpact/verification/scope"
+require_relative "../../support/repository"
 
 RSpec.describe "Project verification" do
   include_context "a Git project"
@@ -159,7 +159,7 @@ RSpec.describe "Project verification" do
     write("spec/rails_helper.rb", "")
     write("spec/spec_helper.rb", "")
     write("spec/support/unloaded.rb", "")
-    scope = ActiveImpact::VerificationScope.new(root: @root,
+    scope = ActiveImpact::Verification::Scope.new(root: @root,
       paths: %w[spec/commented_helper.rb spec/metrics_helper.rb spec/support/unloaded.rb]).to_h
 
     helper = scope.fetch(:changes).find { |item| item[:path] == "spec/metrics_helper.rb" }
@@ -168,24 +168,24 @@ RSpec.describe "Project verification" do
     expect(scope.fetch(:changes).map { |item| item[:path] }).not_to include("spec/commented_helper.rb")
     expect(support).to include(kind: "spec_support", certainty: "potential")
     expect(scope.fetch(:recommend_full_suite)).to be(true)
-    expect(ActiveImpact::VerificationScope.new(root: @root, paths: ["spec/support/unloaded.rb"]).to_h.fetch(:recommend_full_suite)).to be(false)
+    expect(ActiveImpact::Verification::Scope.new(root: @root, paths: ["spec/support/unloaded.rb"]).to_h.fetch(:recommend_full_suite)).to be(false)
   end
 
   it "keeps a removed literal helper classified as global setup" do
     write(".rspec", "--require ./spec/metrics_helper\n")
     helper = write("spec/metrics_helper.rb", "METRICS = true\n")
-    scope = ActiveImpact::VerificationScope.new(root: @root, paths: ["spec/metrics_helper.rb"]).to_h
+    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: ["spec/metrics_helper.rb"]).to_h
     expect(scope.fetch(:recommend_full_suite)).to be(true)
     expect(scope.fetch(:changes).first).to include(path: "spec/metrics_helper.rb", certainty: "global")
     File.delete(helper)
-    scope = ActiveImpact::VerificationScope.new(root: @root, paths: ["spec/metrics_helper.rb"]).to_h
+    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: ["spec/metrics_helper.rb"]).to_h
     expect(scope.fetch(:recommend_full_suite)).to be(true)
     expect(scope.fetch(:changes).first).to include(path: "spec/metrics_helper.rb", certainty: "global")
   end
 
   it "reports ambiguous .rspec requires without evaluating command substitutions" do
     write(".rspec", "--require $(touch should_not_exist)\n")
-    scope = ActiveImpact::VerificationScope.new(root: @root, paths: [".rspec"]).to_h
+    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: [".rspec"]).to_h
 
     expect(scope.fetch(:limitations).join).to include("dynamic or unsafe")
     expect(scope.fetch(:recommend_full_suite)).to be(true)
@@ -196,7 +196,7 @@ RSpec.describe "Project verification" do
     outside = Dir.mktmpdir
     File.write(File.join(outside, "rspec-options"), "--require ./spec/private_helper\n")
     File.symlink(File.join(outside, "rspec-options"), File.join(@root, ".rspec"))
-    scope = ActiveImpact::VerificationScope.new(root: @root, paths: [".rspec"]).to_h
+    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: [".rspec"]).to_h
 
     expect(scope.fetch(:limitations).join).to include("resolves outside the project")
     expect(scope.fetch(:changes).map { |item| item[:kind] }).not_to include("rspec_require")

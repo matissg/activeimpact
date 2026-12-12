@@ -1,0 +1,43 @@
+# ActiveImpact engineering agreements
+
+## Mandatory Ponytail Ultra
+
+Before design, implementation, dependency selection, testing or
+refactoring, load $ponytail:ponytail ultra and apply Ultra throughout
+the task, regardless of the session's default mode.
+
+For substantial refactoring, run $ponytail:ponytail-audit first.
+
+## Engineering principles
+
+- Build the smallest complete implementation.
+- Challenge unnecessary scope before writing code.
+- Prefer deletion, reuse, Ruby's standard library and existing dependencies.
+- Maintain one authoritative implementation of each analysis rule.
+- Keep analysis independent of presentation.
+- Parse each source file once per current project index.
+- Avoid unnecessary abstractions and speculative extension points.
+- Keep the gem application-independent.
+- Never introduce customer-specific rules or benchmark-specific shortcuts.
+- Preserve correctness, compatibility and diagnostic evidence.
+
+## Verification
+
+- Add focused regression tests for changed behavior.
+- Run the full test suite and Standard Ruby.
+- Run ActiveImpact's own Ruby size checks.
+- Benchmark changes affecting analysis performance.
+- Inspect the packaged gem before release.
+
+## Mandatory final review
+
+Run $ponytail:ponytail-review against the complete task diff.
+
+Resolve confirmed Must fix and Should fix findings.
+Rerun affected checks after corrections.
+
+Report implementation size, removed duplication, performance changes,
+verification results and remaining limitations.
+
+If Ponytail is unavailable, disclose that limitation and apply the same
+engineering and review standards manually.

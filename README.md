@@ -383,6 +383,21 @@ the Rails project has views.
 
 ## Development
 
+### Ruby code organization
+
+`ActiveImpact::Audit` owns source discovery, reference resolution and analytical
+evidence. `ActiveImpact::Architecture` builds comparable architecture views
+from that evidence. `ActiveImpact::Commands` owns CLI parsing and output for
+audit, inspect and snapshot. `ActiveImpact::Verification` owns spec inventory,
+selection, scope and the runner. `ActiveImpact::Presentation` formats plans and
+saved reports. Shared `Definitions`, `Changes` and `SizeCheck` stay at the gem
+root. `PlanFormatter` is shared by plan, impact and verify, so it lives under
+Presentation rather than any one command.
+
+`Audit` and `Verification` remain classes because their constructors are
+existing entry points. `Verification::Runner` names the existing verification
+runner without changing `ActiveImpact::Verification.new(...).run`.
+
 Run `bundle exec rake` for RSpec and Standard Ruby. Build locally with
 `bundle exec rake build`. See [contributing expectations](CODE_OF_CONDUCT.md)
 and the [MIT license](LICENSE.txt).

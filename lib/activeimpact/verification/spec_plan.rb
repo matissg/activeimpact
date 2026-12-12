@@ -3,13 +3,13 @@
 require_relative "spec_inventory"
 
 module ActiveImpact
-  class SpecPlan
+  class Verification::SpecPlan
     SCHEMA_VERSION = 1
     attr_reader :targets, :unmapped, :mappings, :direct_targets, :additional_targets,
       :fallback_causes, :unsupported, :exclusions, :selection_evidence, :eligible_spec_count
 
     def initialize(root:, paths:, affected: [], predecessors: {})
-      @inventory = SpecInventory.new(root)
+      @inventory = Verification::SpecInventory.new(root)
       @paths = paths.uniq.sort
       @predecessors = predecessors
       initialize_selection_state

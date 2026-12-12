@@ -6,12 +6,13 @@ require_relative "audit/ruby_facts"
 require_relative "audit/index"
 require_relative "audit/templates"
 require_relative "audit/graph"
-require_relative "audit/source_group"
-require_relative "audit/architecture"
-require_relative "audit/architecture_snapshot"
-require_relative "audit/comparison"
+require_relative "architecture/source_group"
+require_relative "architecture/review_leads"
+require_relative "architecture/group_metrics"
+require_relative "architecture/overview"
+require_relative "architecture/snapshot"
+require_relative "architecture/comparison"
 require_relative "audit/inspection"
-require_relative "spec_plan"
 
 module ActiveImpact
   class Audit
@@ -23,7 +24,7 @@ module ActiveImpact
     ].freeze
 
     def self.test?(path)
-      path.start_with?("spec/", "test/")
+      Architecture::SourceGroup.test?(path)
     end
 
     def self.impact(changes)
@@ -52,9 +53,9 @@ module ActiveImpact
         row.merge(classification: classification(path, row), **file_relationship_counts(path))
       end
       complete = files.none? { |file| file[:incomplete] }
-      architecture = Architecture.new(files: files, edges: @graph.edges, duplicates: @index.duplicates,
+      architecture = ::ActiveImpact::Architecture::Overview.new(files: files, edges: @graph.edges, duplicates: @index.duplicates,
         diagnostics: @index.warning_details.uniq.map(&:to_h), complete: complete,
-        provenance: Architecture.provenance(@index.root)).to_h
+        provenance: ::ActiveImpact::Architecture::Overview.provenance(@index.root)).to_h
       {
         schema_version: SCHEMA_VERSION,
         complete: complete,
@@ -65,8 +66,10 @@ module ActiveImpact
     end
 
     def inspect(path)
-      Inspection.new(index: @index, graph: @graph,
-        classifier: method(:classification)).call(path)
+      result = Inspection.new(index: @index, graph: @graph, classifier: method(:classification)).call(path)
+      require_relative "verification/spec_plan"
+      plan = Verification::SpecPlan.new(root: @index.root, paths: [result[:path]])
+      result.merge(spec_matches: plan.selection_evidence, fallback_causes: plan.fallback_causes)
     end
 
     private

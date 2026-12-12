@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require_relative "runner"
+
 module ActiveImpact
-  class SpecInventory
+  class Verification::SpecInventory
     EXCLUDED = %w[spec/support/ spec/factories/ spec/fixtures/].freeze
 
     attr_reader :specs
