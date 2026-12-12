@@ -37,4 +37,14 @@ RSpec.describe "Change impact" do
     write("lib/client.rb", "class Client; end")
     expect(impact.fetch("targets")).to eq(%w[spec/client_spec.rb spec/current_spec.rb spec/legacy_spec.rb])
   end
+
+  it "selects a spec for a changed nested class reached through described_class" do
+    write("lib/export.rb", "class Export; end")
+    write("lib/export/csv.rb", "class Export::Csv; end")
+    write("spec/reports_spec.rb", "RSpec.describe Export do; it { described_class::Csv.new }; end")
+    write("spec/unrelated_spec.rb", "Export.new")
+    commit
+    write("lib/export/csv.rb", "class Export::Csv; def call = :csv; end")
+    expect(impact.fetch("targets")).to eq(["spec/reports_spec.rb"])
+  end
 end

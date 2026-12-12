@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require "digest"
+require_relative "constant_references"
 
 module ActiveImpact
   class Audit
     Reference = Data.define(:kind, :name, :line, :scopes)
 
     class RubyFacts < Definitions
+      include ConstantReferences
+
       EFFECTS = {
         write: %i[save save! create create! update update! update_columns destroy destroy! delete_all insert_all upsert touch],
         read: %i[where find find_by find_by! joins pluck exists? includes preload],
@@ -38,20 +41,9 @@ module ActiveImpact
         (declarations.map(&:name) + @assignments).uniq
       end
 
-      def visit_constant_write_node(node)
-        @assignments << [*@nesting.last, node.name].join("::")
-        super
-      end
-
-      def visit_constant_read_node(node)
-        reference(node, :constant)
-      end
-
-      def visit_constant_path_node(node)
-        reference(node, :constant)
-      end
-
       def visit_def_node(node)
+        previous_owner = @instance_owner
+        @instance_owner = (node.receiver || @singleton) ? nil : @nesting.last
         previous = @decisions
         @decisions = 0
         index = entries.size
@@ -62,6 +54,7 @@ module ActiveImpact
           @fingerprints[entry.line] = Digest::SHA256.hexdigest(body_source(node))
         end
         @decisions = previous
+        @instance_owner = previous_owner
       end
 
       %i[if unless while until for when in rescue rescue_modifier and or].each do |kind|
@@ -72,6 +65,8 @@ module ActiveImpact
       end
 
       def visit_call_node(node)
+        return within_example_group(node) { super } if example_group?(node)
+        record_const_get(node) if node.name == :const_get
         effect = EFFECT_BY_CALL[node.name]
         effects << effect if effect
         @decisions += 1 if @decisions && node.safe_navigation?
@@ -84,20 +79,6 @@ module ActiveImpact
             super
           end
         end
-      end
-
-      private
-
-      def constant?(node)
-        node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
-      end
-
-      def reference(node, kind)
-        name = node.is_a?(Prism::ConstantReadNode) ? node.name.to_s : node.full_name
-        references << Reference.new(kind, name, node.location.start_line, @nesting.reverse)
-      rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError
-        warnings << "#{@path}:#{node.location.start_line}: dynamic constant path"
-        visit(node.parent)
       end
     end
   end

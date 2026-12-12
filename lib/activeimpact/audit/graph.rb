@@ -82,7 +82,7 @@ module ActiveImpact
             return @owners[qualified] if @owners.key?(qualified)
           end
           return @owners[name] if @owners.key?(name)
-          return [] unless name.include?("::")
+          return [] if ref.kind == :dynamic || !name.include?("::")
           name = name.rpartition("::").first
         end
       end

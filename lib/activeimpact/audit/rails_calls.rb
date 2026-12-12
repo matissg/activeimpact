@@ -46,8 +46,6 @@ module ActiveImpact
           add(node, :render, target) if target
         when :constantize, :safe_constantize
           add(node, :dynamic, literal(node.receiver))
-        when :const_get
-          add(node, :dynamic, literal(node.arguments&.arguments&.first))
         when :send, :public_send, :__send__
           warn_dynamic(node) unless literal(node.arguments&.arguments&.first)
         end
