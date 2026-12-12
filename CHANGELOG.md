@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0.alpha.2 (unreleased)
+## 0.1.0.alpha.2
 
 - Add Git-aware size checks, focused RSpec plans and verification with optional project hooks.
 - Trace changed and removed Ruby constants to callers and related specs.
