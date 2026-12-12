@@ -65,6 +65,15 @@ Git-detected renames retain their baseline. Pass `--method-limit N` and
 
 ### Focused verification
 
+From a trusted project with RSpec in its bundle, run the size check and the
+specs selected for changed files and their callers. No hook scripts are required.
+
+```sh
+bundle exec activeimpact verify --impact
+```
+
+Omit `--impact` to select specs from changed files alone.
+
 Existing changed `*_spec.rb` files run directly. Files under `spec/support`,
 `spec/factories` and `spec/fixtures` are never targets. Controllers and views map
 to requests, component sidecars map to components, and other `app/` directories
@@ -72,19 +81,44 @@ map to their counterparts in `spec/`. Library code can use `spec/lib/` or
 `spec/`. Exact matches take precedence over directory fallbacks. An empty plan
 skips RSpec and reports the skip. It does not establish that the change is covered.
 
+### Optional project hooks
+
+The gem ships only the `activeimpact` executable. Your project must supply
+any hook scripts. This example assumes your project has executable files at
+`bin/quality` and `bin/prepare-test-assets`.
+
 ```sh
-bundle exec activeimpact verify --quality bin/quality --prepare bin/prepare-test-assets --coverage
+bundle exec activeimpact verify --impact \
+  --quality bin/quality \
+  --prepare bin/prepare-test-assets
 ```
 
-Hooks are optional executable paths, passed directly without shell evaluation.
-Both receive the resolved `ACTIVEIMPACT_BASE`. The preparation hook runs only for
-system specs and receives `RAILS_ENV=test`. A failing check stops verification.
-Use `verify` only with trusted projects.
+Use either flag independently. Replace the example paths with your own or
+omit the flags for scripts you don't have.
 
-`--coverage` sets `COVERAGE=1` and `COVERAGE_SNIPPETS=1` for RSpec. It sets
-`COVERAGE_ONLY` to a recursive absolute glob for a single models, components or
-interactions category, or the whole app for mixed Rails targets. The project's
-own coverage setup must consume those variables.
+- `--quality PATH` runs after the size check passes, even if no specs match.
+- `--prepare PATH` runs with `RAILS_ENV=test` before RSpec only when the
+  selected targets include a path under `spec/system/`.
+
+ActiveImpact runs each executable directly from the project root without shell
+evaluation. Both receive the resolved `ACTIVEIMPACT_BASE`. A missing executable
+or a nonzero exit status stops verification when the hook runs.
+
+### Optional coverage
+
+Add `--coverage` if your project's RSpec setup reads coverage environment
+variables. This flag works independently of hooks. Your project supplies the
+coverage tool and generates the report.
+
+```sh
+bundle exec activeimpact verify --impact --coverage
+```
+
+ActiveImpact sets `COVERAGE=1` and `COVERAGE_SNIPPETS=1` for RSpec. If all
+targets belong to one of `spec/models`, `spec/components` or `spec/interactions`,
+it sets `COVERAGE_ONLY` to a recursive absolute glob for the corresponding
+`app/` directory. Otherwise it scopes the glob to the entire `app/` directory
+if present.
 
 ## Inspect a project
 
