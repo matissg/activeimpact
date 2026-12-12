@@ -3,6 +3,7 @@
 module ActiveImpact
   class Audit
     class Graph
+      EDGE_KINDS = {partial: :render, template: :render, contextual: :dynamic}.freeze
       attr_reader :edges, :incoming
 
       def initialize(index, historical: {})
@@ -48,7 +49,7 @@ module ActiveImpact
           refs.each do |ref|
             targets(path, ref).each do |target|
               next if target == path
-              kind = %i[partial template].include?(ref.kind) ? :render : ref.kind
+              kind = EDGE_KINDS.fetch(ref.kind, ref.kind)
               result << {source: path, line: ref.line, target: target, kind: kind, detail: ref.name}
             end
           end
@@ -62,9 +63,11 @@ module ActiveImpact
       def targets(path, ref)
         case ref.kind
         when :require, :require_relative
-          directory = (ref.kind == :require) ? "lib" : File.dirname(path)
-          feature = File.absolute_path("#{ref.name.delete_suffix(".rb")}.rb", "/#{directory}").delete_prefix("/")
-          @index.files.key?(feature) ? [feature] : []
+          required_file(path, ref)
+        when :contextual
+          matches = constant_paths(ref)
+          @index.warnings << "#{path}:#{ref.line}: unresolved constant #{ref.name}" if matches.empty?
+          matches
         when :route
           @index.files.key?(ref.name) ? [ref.name] : []
         when :partial, :template, :layout
@@ -72,6 +75,12 @@ module ActiveImpact
         else
           constant_paths(ref)
         end
+      end
+
+      def required_file(path, ref)
+        directory = (ref.kind == :require) ? "lib" : File.dirname(path)
+        feature = File.absolute_path("#{ref.name.delete_suffix(".rb")}.rb", "/#{directory}").delete_prefix("/")
+        @index.files.key?(feature) ? [feature] : []
       end
 
       def constant_paths(ref)
@@ -83,7 +92,7 @@ module ActiveImpact
             return @owners[qualified] if @owners.key?(qualified)
           end
           return @owners[name] if @owners.key?(name)
-          return [] if ref.kind == :dynamic || !name.include?("::")
+          return [] if !name.include?("::") || %i[dynamic contextual scheduled].include?(ref.kind)
           name = name.rpartition("::").first
         end
       end

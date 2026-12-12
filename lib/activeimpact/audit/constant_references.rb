@@ -70,7 +70,7 @@ module ActiveImpact
         end
         prefix, scopes = contextual_owner(root)
         if prefix
-          references << Reference.new(:dynamic, [prefix, *parts].join("::"), node.location.start_line, scopes)
+          references << Reference.new(:contextual, [prefix, *parts].join("::"), node.location.start_line, scopes)
         else
           warnings << "#{@path}:#{node.location.start_line}: dynamic constant path"
           visit(root)

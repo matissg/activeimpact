@@ -65,7 +65,8 @@ module ActiveImpact
     end
 
     def framework?(path)
-      path.start_with?("config/", "db/", "app/helpers/", "app/channels/", "app/views/layouts/") ||
+      path.start_with?("config/", "db/", "app/helpers/", "app/channels/", "app/views/layouts/", "app/views/devise/") ||
+        (path.start_with?("lib/tasks/") && path.end_with?(".rake")) ||
         File.basename(path).start_with?("application_", "base_")
     end
   end

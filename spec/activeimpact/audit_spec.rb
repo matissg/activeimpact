@@ -106,6 +106,8 @@ RSpec.describe "Project audit" do
     write("app/models/unused.rb", "class Unused; end")
     write("app/models/discount.rb", "class Discount; end")
     write("app/helpers/billing_helper.rb", "module BillingHelper; end")
+    write("app/views/devise/passwords/new.html.erb")
+    write("lib/tasks/reports.rake", "task :reports do; end")
     write("spec/order_spec.rb", "Customer.new")
     write("app/services/invoice.rb", '# Unused.new
       "Unused"; "Discount".safe_constantize; key.constantize')
@@ -115,6 +117,8 @@ RSpec.describe "Project audit" do
     expect(inventory.fetch("app/models/customer.rb").fetch("classification")).to eq("spec_only")
     expect(inventory.fetch("app/models/discount.rb").fetch("classification")).to eq("dynamic_only")
     expect(inventory.fetch("app/helpers/billing_helper.rb").fetch("classification")).to eq("framework_convention")
+    expect(inventory.fetch("lib/tasks/reports.rake").fetch("classification")).to eq("framework_convention")
+    expect(inventory.fetch("app/views/devise/passwords/new.html.erb").fetch("classification")).to eq("framework_convention")
     expect(report.fetch("warnings").join).to include("app/services/invoice.rb:2")
     expect(report.fetch("limitations").join).to include("manual review")
   end

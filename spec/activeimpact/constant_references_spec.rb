@@ -66,4 +66,14 @@ RSpec.describe ActiveImpact::Audit::ConstantReferences do
     expect(result[:edges].map { |edge| edge.values_at(:line, :target) }).to eq([[3, "lib/one.rb"], [6, "lib/two.rb"], [8, "lib/one.rb"]])
     expect(result[:files].first[:classification]).to eq(:spec_only)
   end
+
+  it "warns when a contextual path has no exact owner and does not seed a job's parent module" do
+    write("lib/jobs.rb", "module Jobs; end")
+    write("config/recurring.yml", "daily:\n  class: Jobs::Missing")
+    write("spec/job_spec.rb", "RSpec.describe Jobs do; it { described_class::Missing }; end")
+    result = report
+    expect(result[:warnings]).to eq(["spec/job_spec.rb:1: unresolved constant Jobs::Missing"])
+    expect(result[:edges].map { |edge| edge[:kind] }).to eq([:constant])
+    expect(result[:files].find { |f| f[:path] == "lib/jobs.rb" }[:classification]).to eq(:spec_only)
+  end
 end
