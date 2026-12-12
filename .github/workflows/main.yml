@@ -22,11 +22,17 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - name: Check changed Ruby definitions
+        if: github.event_name == 'pull_request'
+        env:
+          ACTIVEIMPACT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: bundle exec activeimpact check-size
       - name: Run the default task
         run: bundle exec rake

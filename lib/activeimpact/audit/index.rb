@@ -1,0 +1,90 @@
+# frozen_string_literal: true
+
+module ActiveImpact
+  class Audit
+    class Index
+      SOURCE_GLOBS = %w[{app,lib,config,db,spec,test}/**/*.{rb,rake,erb,haml,slim} {bin,exe}/**/* config/recurring.yml].freeze
+
+      attr_reader :files, :references, :warnings, :duplicates
+
+      def initialize(root)
+        @root = File.realpath(root)
+        raise ArgumentError, "Expected a project directory" unless File.directory?(@root)
+        @files = {}
+        @references = {}
+        @warnings = []
+        @bodies = Hash.new { |hash, key| hash[key] = [] }
+        source_paths.each { |path| index(path) }
+        @duplicates = @bodies.values.select { |locations| locations.size > 1 }
+        @bodies.clear
+      end
+
+      private
+
+      def source_paths
+        Dir.glob(SOURCE_GLOBS, base: @root).sort.select do |path|
+          next false if path.start_with?("app/assets/", "app/javascript/", "spec/fixtures/", "test/fixtures/")
+          file = File.join(@root, path)
+          File.file?(file) && !File.symlink?(file) && !File.symlink?(File.join(@root, path.split("/").first))
+        end
+      end
+
+      def index(path)
+        row = {path: path, lines: 0, constants: [], methods: [], effects: []}
+        source = read_source(path)
+        return unless source
+        files[path] = row
+        row[:lines] = source.each_line.count
+        case File.extname(path)
+        when ".yml" then schedule(path, source)
+        when ".erb" then ruby(path, erb_code(source), row)
+        when ".haml", ".slim" then incomplete(row, "template body not analyzed")
+        else ruby(path, source, row)
+        end
+      rescue ArgumentError, EncodingError, SystemCallError => error
+        files[path] = row
+        incomplete(row, error.message.delete_prefix("#{path}: "))
+      end
+
+      def read_source(path)
+        file = File.join(@root, path)
+        return File.binread(file) unless path.start_with?("bin/", "exe/")
+        return unless ["", ".rb"].include?(File.extname(path))
+        File.open(file, "rb") do |io|
+          header = io.gets(256).to_s
+          header + io.read if path.end_with?(".rb") || header.match?(/\A#!.*\bruby\b/)
+        end
+      end
+
+      def ruby(path, source, row)
+        facts = RubyFacts.new(source, path)
+        row.merge!(constants: facts.constants, methods: facts.metrics, effects: facts.effects.to_a.sort)
+        references[path] = facts.references.uniq
+        warnings.concat(facts.warnings)
+        facts.fingerprints.each { |line, key| @bodies[key] << "#{path}:#{line}" } unless Audit.test?(path)
+      end
+
+      def erb_code(source)
+        source.split(/(<%.*?%>)/m).map do |part|
+          if part.start_with?("<%") && !part.start_with?("<%#", "<%%")
+            part.sub(/\A<%[-=]*/, "").sub(/-?%>\z/, ";")
+          else
+            "\n" * part.count("\n")
+          end
+        end.join
+      end
+
+      def schedule(path, source)
+        references[path] = source.each_line.with_index(1).filter_map do |line, number|
+          match = line.match(/\A\s*class:\s*["']?((?:::)?[A-Z][\w:]*)["']?\s*(?:#.*)?\z/)
+          Reference.new(:scheduled, match[1], number, []) if match
+        end
+      end
+
+      def incomplete(row, reason)
+        row[:incomplete] = true
+        warnings << "#{row[:path]}: #{reason}"
+      end
+    end
+  end
+end

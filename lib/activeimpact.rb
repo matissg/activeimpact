@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "activeimpact/definitions"
 require_relative "activeimpact/version"
 
 module ActiveImpact
@@ -20,21 +21,8 @@ module ActiveImpact
 
   def self.inventory(path)
     source = File.binread(path)
-    parsed = Prism.parse(source, filepath: path)
-    raise ArgumentError, "#{path}: #{parsed.errors.first.message}" unless parsed.success?
-
-    counts = definition_counts(parsed.value)
-    FileStats.new(path, source.each_line.count, counts[:class_node], counts[:module_node], counts[:def_node])
+    counts = Definitions.new(source, path).entries.map(&:kind).tally
+    FileStats.new(path, source.each_line.count, counts.fetch(:class, 0), counts.fetch(:module, 0), counts.fetch(:method, 0))
   end
-
-  def self.definition_counts(root)
-    counts = Hash.new(0)
-    pending = [root]
-    while (node = pending.pop)
-      counts[node.type] += 1
-      node.each_child_node { |child| pending << child }
-    end
-    counts
-  end
-  private_class_method :inventory, :definition_counts
+  private_class_method :inventory
 end

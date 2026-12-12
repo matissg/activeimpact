@@ -7,7 +7,7 @@ Gem::Specification.new do |spec|
   spec.version = ActiveImpact::VERSION
   spec.authors = ["Matiss"]
   spec.email = ["27437215+matissg@users.noreply.github.com"]
-  spec.summary = "Inventory Ruby files and rank them by size with Prism."
+  spec.summary = "Analyze Ruby and Rails change impact and select focused RSpec tests with Prism."
   spec.homepage = "https://github.com/matissg/activeimpact"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.2.0"
