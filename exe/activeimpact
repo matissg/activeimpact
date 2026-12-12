@@ -1,0 +1,22 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "activeimpact"
+
+usage = "Usage: activeimpact scan [PATH] | activeimpact version"
+case ARGV
+in ["version" | "--version" | "-v"]
+  puts ActiveImpact::VERSION
+in ["--help" | "-h"] | []
+  puts usage
+in ["scan"] | ["scan", String]
+  begin
+    rows = ActiveImpact.scan(ARGV.fetch(1, "."))
+    puts %w[lines classes modules methods path].join("\t")
+    rows.each { |row| puts [row.lines, row.class_count, row.module_count, row.method_count, row.path].join("\t") }
+  rescue ArgumentError, SystemCallError => error
+    abort error.message
+  end
+else
+  abort usage
+end

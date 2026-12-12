@@ -1,0 +1,13 @@
+module ActiveImpact
+  VERSION: String
+
+  class FileStats
+    attr_reader path: String
+    attr_reader lines: Integer
+    attr_reader class_count: Integer
+    attr_reader module_count: Integer
+    attr_reader method_count: Integer
+  end
+
+  def self.scan: (String path) -> Array[FileStats]
+end

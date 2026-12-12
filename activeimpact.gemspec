@@ -1,0 +1,22 @@
+# frozen_string_literal: true
+
+require_relative "lib/activeimpact/version"
+
+Gem::Specification.new do |spec|
+  spec.name = "activeimpact"
+  spec.version = ActiveImpact::VERSION
+  spec.authors = ["Matiss"]
+  spec.email = ["27437215+matissg@users.noreply.github.com"]
+  spec.summary = "Inventory Ruby files and rank them by size with Prism."
+  spec.homepage = "https://github.com/matissg/activeimpact"
+  spec.license = "MIT"
+  spec.required_ruby_version = ">= 3.2.0"
+  spec.metadata["allowed_push_host"] = "https://rubygems.org"
+  spec.metadata["source_code_uri"] = spec.homepage
+  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
+
+  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "exe/activeimpact", "LICENSE.txt", "README.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md"]
+  spec.bindir = "exe"
+  spec.executables = ["activeimpact"]
+  spec.add_dependency "prism", "~> 1.0"
+end
