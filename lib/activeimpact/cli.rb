@@ -2,10 +2,6 @@
 
 require "optparse"
 require "json"
-require_relative "changes"
-require_relative "size_check"
-require_relative "spec_plan"
-require_relative "verification"
 
 module ActiveImpact
   class CLI
@@ -13,6 +9,8 @@ module ActiveImpact
       Usage: activeimpact COMMAND [options]
         scan [PATH]       Inventory Ruby files by size
         audit [ROOT]      Report Ruby and Rails references and review evidence
+        snapshot [ROOT]   Show and optionally save a compact architecture baseline
+        inspect PATH      Explain references around one indexed file
         check-size        Reject new or growing oversized Ruby definitions
         plan              Show changed files and mapped RSpec targets
         impact            Trace changes to callers and related specs
@@ -28,6 +26,8 @@ module ActiveImpact
       in ["--help" | "-h"] | [] then puts USAGE
       in ["scan", *options] then scan(options)
       in ["audit", *options] then audit(options)
+      in ["snapshot", *options] then snapshot(options)
+      in ["inspect", *options] then run_inspect(options)
       in ["check-size" | "plan" | "impact" | "verify" => command, *options] then changed(command, options)
       else raise ArgumentError, USAGE
       end
@@ -40,37 +40,18 @@ module ActiveImpact
     private
 
     def audit(args)
-      require_relative "audit"
-      require_relative "audit/report_writer"
-      json = verbose = output = nil
-      parser = OptionParser.new do |opts|
-        opts.banner = "Usage: activeimpact audit [ROOT] [options]"
-        opts.on("--json", "Print the full audit as JSON") { json = true }
-        opts.on("--verbose", "List warnings and individual files instead of the summary") { verbose = true }
-        opts.on("--output DIR", "Write reports to a new directory") { |dir| output = dir }
-      end
-      parser.parse!(args)
-      raise ArgumentError, parser.to_s if args.length > 1
-      report = Audit.new(args.fetch(0, ".")).report
-      Audit::ReportWriter.new(report).write(output) if output
-      return puts JSON.generate(report) if json
-      verbose ? print_audit(report) : print_summary(report, output)
+      require_relative "commands/audit"
+      Commands::Audit.new.run(args)
     end
 
-    def print_summary(report, output)
-      files = report[:files]
-      counts = files.map { |file| file[:classification] }.tally
-      puts "ActiveImpact audit · #{files.size} files · #{report[:edges].size} references"
-      puts "Discovery #{report[:complete] ? "complete" : "incomplete"} · incomplete files #{counts.fetch(:incomplete, 0)} · warnings #{report[:warnings].size}"
-      puts "#{counts.fetch(:entrypoint_reachable, 0)} reachable from entry points · #{counts.fetch(:no_reference_in_scope, 0)} without references in scope"
-      puts "#{counts.fetch(:dynamic_only, 0)} dynamic only · #{counts.fetch(:spec_only, 0)} spec only · duplicate groups #{report[:duplicates].size}"
-      puts "Review missing references manually before removing code."
-      puts output ? "Report saved to #{File.join(output, "summary.md")}" : "Use --verbose for details or --output DIR to save reports."
+    def run_inspect(args)
+      require_relative "commands/inspect"
+      Commands::Inspect.new.run(args)
     end
 
-    def print_audit(report)
-      puts report[:limitations], report[:warnings]
-      report[:files].each { |file| puts [file[:classification], file[:path]].join("\t") }
+    def snapshot(args)
+      require_relative "commands/snapshot"
+      Commands::Snapshot.new.run(args)
     end
 
     def scan(args)
@@ -83,18 +64,33 @@ module ActiveImpact
 
     def changed(command, args)
       options = parse(command, args)
+      require_relative "changes"
       changes = Changes.new(base: options[:base])
-      if %w[check-size verify].include?(command)
-        violations = SizeCheck.new(changes, **options[:limits]).violations
-        raise ArgumentError, violations.join("\n") if violations.any?
-        puts "Ruby size check passed against #{changes.base}"
-      end
+      check_size(command, changes, options)
       return if command == "check-size"
-      require_relative "audit" if options[:impact]
+      load_plan_support(options)
       impact = options[:impact] ? Audit.impact(changes) : {}
-      plan = SpecPlan.new(changes, affected: impact.fetch(:affected, []))
-      print_plan(changes, plan, options[:json], impact)
+      plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths, affected: impact.fetch(:affected, []),
+        predecessors: impact.fetch(:predecessors, {}))
+      scope = Verification::Scope.new(root: changes.root, paths: changes.paths,
+        previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
+      print_plan(changes, plan, options, impact, scope)
       Verification.new(changes, plan, **options[:hooks]).run if command == "verify"
+    end
+
+    def check_size(command, changes, options)
+      return unless %w[check-size verify].include?(command)
+      require_relative "size_check"
+      violations = SizeCheck.new(changes, **options[:limits]).violations
+      raise ArgumentError, violations.join("\n") if violations.any?
+      puts "Ruby size check passed against #{changes.base}"
+    end
+
+    def load_plan_support(options)
+      require_relative "verification/spec_plan"
+      require_relative "verification/scope"
+      require_relative "presentation/plan_formatter"
+      require_relative "audit" if options[:impact]
     end
 
     def parse(command, args)
@@ -105,12 +101,29 @@ module ActiveImpact
         size_options(opts, options[:limits]) if %w[check-size verify].include?(command)
         hook_options(opts, options[:hooks]) if command == "verify"
         opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if command == "verify"
-        opts.on("--json", "Print the plan as JSON") { options[:json] = true } if %w[plan impact].include?(command)
+        opts.on("--explain", "Explain selection reasons and one caller path") { options[:explain] = true } if %w[impact verify].include?(command)
+        output_options(opts, options, command) if %w[plan impact verify].include?(command)
       end
       parser.parse!(args)
+      validate_options(command, args, options, parser)
+      Presentation::Summary.validate(options) if options[:summary]
+      options
+    end
+
+    def output_options(opts, options, command)
+      opts.on("--verbose", "List all paths and warning diagnostics") { options[:verbose] = true }
+      opts.on("--format FORMAT", %w[text markdown], "Select human output format") { |format| options[:format] = format } if command == "impact"
+      if %w[plan impact].include?(command)
+        require_relative "presentation/summary"
+        Presentation::Summary.options(opts, options, "Print the plan as JSON")
+      end
+    end
+
+    def validate_options(command, args, options, parser)
       raise ArgumentError, parser.to_s unless args.empty?
       raise ArgumentError, "Limits must be positive" unless options[:limits].values.all?(&:positive?)
-      options
+      raise ArgumentError, "--format and --json cannot be combined" if options[:format] && options[:json]
+      raise ArgumentError, "--explain for verify requires --impact" if command == "verify" && options[:explain] && !options[:impact]
     end
 
     def size_options(opts, limits)
@@ -124,13 +137,11 @@ module ActiveImpact
       opts.on("--coverage", "Set coverage variables for RSpec") { hooks[:coverage] = true }
     end
 
-    def print_plan(changes, plan, json, impact)
-      return puts JSON.generate(base: changes.base, changed: changes.paths, **plan.to_h, **impact) if json
-      puts "Changes against #{changes.base}", changes.paths
-      puts "Affected files", impact[:affected] if impact[:affected]
-      warn impact[:warnings] if impact[:warnings]&.any?
-      puts "RSpec targets (#{plan.targets.size})", plan.targets
-      warn "Unmapped files", plan.unmapped if plan.unmapped.any?
+    def print_plan(changes, plan, options, impact, scope)
+      formatter = Presentation::PlanFormatter.new(changes: changes, plan: plan, impact: impact,
+        verification_scope: scope, format: options[:format] || "text", json: options[:json],
+        verbose: options[:verbose], explain: options[:explain], summary: options[:summary])
+      puts formatter.render
     end
   end
 end

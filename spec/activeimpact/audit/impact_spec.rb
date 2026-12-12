@@ -1,0 +1,197 @@
+# frozen_string_literal: true
+
+require "json"
+require_relative "../../support/repository"
+
+RSpec.describe "Change impact" do
+  include_context "a Git project"
+
+  def impact(*args)
+    output, error, status = cli("impact", "--json", *args)
+    expect(status).to be_success, error
+    JSON.parse(output)
+  end
+
+  it "follows reverse edges and finds indirect specs for a deleted class without following unrelated callees" do
+    source = write("app/services/helper.rb", "class Formatter; end")
+    write("app/interactions/reports/build.rb", "class Build; def call; Formatter.new; Clock.new; end; end")
+    write("app/models/clock.rb", "class Clock; end")
+    write("app/jobs/report_job.rb", "class ReportJob; def perform; Build.new.call; end; end")
+    write("config/recurring.yml", "daily:\n  class: ReportJob\n")
+    write("spec/reports/report_spec.rb", "ReportJob.new")
+    write("spec/reports/other_spec.rb", "Clock.new")
+    commit
+    File.delete(source)
+    result = impact
+    expect(result.fetch("affected")).to eq(%w[app/interactions/reports/build.rb app/jobs/report_job.rb app/services/helper.rb config/recurring.yml spec/reports/report_spec.rb])
+    expect(result.fetch("targets")).to eq(["spec/reports/report_spec.rb"])
+    expect(result.fetch("edges")).to include(hash_including("kind" => "scheduled", "target" => "app/jobs/report_job.rb"))
+    expect(result.fetch("edges")).to include(hash_including("source" => "app/interactions/reports/build.rb",
+      "target" => "app/services/helper.rb", "historical" => true))
+  end
+
+  it "links changed names to callers at either revision and merges direct and inferred targets" do
+    write("lib/client.rb", "class OldClient; end")
+    write("spec/legacy_spec.rb", '"OldClient".constantize')
+    write("spec/current_spec.rb", "Client.new")
+    write("spec/client_spec.rb", "")
+    commit
+    write("lib/client.rb", "class Client; end")
+    result = impact
+    expect(result.fetch("targets")).to eq(%w[spec/client_spec.rb spec/current_spec.rb spec/legacy_spec.rb])
+    expect(result.fetch("predecessors")).to include(
+      "spec/legacy_spec.rb" => hash_including("historical" => true),
+      "spec/current_spec.rb" => hash_including("historical" => false)
+    )
+    expect(result.fetch("edges")).to include(hash_including("detail" => "OldClient", "kind" => "dynamic", "historical" => true))
+    legacy = impact("--explain", "--summary").dig("targets", "examples").find { |row| row.fetch("target") == "spec/legacy_spec.rb" }
+    expect(legacy.dig("caller_path", "links", "examples").first).to include("historical" => true, "kind" => "dynamic")
+    %w[text markdown].each do |format|
+      output, error, status = cli("impact", "--explain", "--format", format)
+      expect(status).to be_success, error
+      expect(output).to include("OldClient", "historical", "dynamic", "caller spec")
+    end
+  end
+
+  it "tracks each namespaced owner independently across a move" do
+    write("lib/first.rb", "module Shipping; class Client; end; end\n")
+    write("lib/second.rb", "class Shipping::Client; end\n")
+    write("spec/client_calls_spec.rb", "module Shipping; Client.new; end\n")
+    commit
+    git("mv", "lib/first.rb", "lib/moved.rb")
+    write("lib/second.rb", "class Shipping::Client; end # revised\n")
+    result = impact
+    owners = result.fetch("edges").select { |edge| edge["source"] == "spec/client_calls_spec.rb" }
+    expect(owners.map { |edge| edge.values_at("target", "historical") }).to contain_exactly(
+      ["lib/first.rb", true], ["lib/moved.rb", false], ["lib/second.rb", false]
+    )
+    expect(result.dig("predecessors", "spec/client_calls_spec.rb")).to include("target" => "lib/first.rb", "historical" => true)
+  end
+
+  it "selects a spec for a changed nested class reached through described_class" do
+    write("lib/export.rb", "class Export; end")
+    write("lib/export/csv.rb", "class Export::Csv; end")
+    write("spec/reports_spec.rb", "RSpec.describe Export do; it { described_class::Csv.new }; end")
+    write("spec/unrelated_spec.rb", "Export.new")
+    commit
+    write("lib/export/csv.rb", "class Export::Csv; def call = :csv; end")
+    expect(impact.fetch("targets")).to eq(["spec/reports_spec.rb"])
+  end
+
+  it "explains direct and indirect specs with one shortest path through a cyclic caller graph" do
+    write("config/routes.rb", "namespace :admin do\n  resources :orders\nend\n")
+    controller = write("app/controllers/admin/orders_controller.rb", <<~SOURCE)
+      module Admin
+        class OrdersController
+          def index; A.new; end
+        end
+      end
+    SOURCE
+    write("app/services/a.rb", "class A; def call; Admin::OrdersController.new; B.new; end; end\n")
+    write("app/services/b.rb", "class B; def call; A.new; end; end\n")
+    write("app/models/downstream.rb", "class Downstream; end\n")
+    write("spec/requests/admin/orders_spec.rb", "Admin::OrdersController.new\n")
+    write("spec/contracts/routes_spec.rb", "Admin::OrdersController.new\n")
+    write("spec/services/a_spec.rb", "A.new\n")
+    commit
+    write("app/controllers/admin/orders_controller.rb", File.read(controller) + "# changed\n")
+
+    result = impact
+    evidence = result.fetch("selection_evidence")
+    expect(result.fetch("direct_targets")).to eq(["spec/requests/admin/orders_spec.rb"])
+    expect(result.fetch("additional_targets")).to contain_exactly("spec/contracts/routes_spec.rb", "spec/services/a_spec.rb")
+    expect(evidence.fetch("spec/contracts/routes_spec.rb")).to include(
+      hash_including("origin" => "reverse_dependency", "match" => "direct_spec", "source" => "spec/contracts/routes_spec.rb")
+    )
+    expect(evidence.fetch("spec/services/a_spec.rb")).to include(
+      hash_including("origin" => "reverse_dependency", "match" => "exact", "source" => "app/services/a.rb")
+    )
+    predecessors = result.fetch("predecessors")
+    expect(predecessors.fetch("app/services/b.rb")).to include("target" => "app/services/a.rb")
+    expect(predecessors.fetch("app/services/a.rb")).to include("target" => "app/controllers/admin/orders_controller.rb")
+    expect(result.fetch("affected")).not_to include("app/models/downstream.rb")
+
+    output, error, status = cli("impact", "--explain")
+    expect(status).to be_success, error
+    expect(output).to include("additional target", "caller spec", "spec/contracts/routes_spec.rb", "spec/contracts/routes_spec.rb:1")
+    expect(output).not_to include("changed spec")
+    expect(output).to include("direct target also selected")
+    expect(output).to include("File-level path does not prove runtime execution")
+
+    markdown, error, status = cli("impact", "--explain", "--format", "markdown")
+    expect(status).to be_success, error
+    expect(markdown.gsub("&#95;", "_")).to include("direct target", "spec/requests/admin/orders_spec.rb",
+      "additional target", "spec/contracts/routes_spec.rb")
+  end
+
+  it "keeps all warnings in JSON while showing only exact changed-path warnings by default" do
+    changed = write("app/models/order.rb", "class Order; def call; name.constantize; end; end\n")
+    6.times do |index|
+      write("app/models/order_helper_#{index}.rb", "class OrderHelper#{index}; def call; name.constantize; end; end\n")
+    end
+    commit
+    File.write(changed, "class Order; def call; name.constantize; end; end # changed\n")
+
+    result = impact
+    expect(result.fetch("warnings").size).to eq(7)
+    expect(result.fetch("warning_scope").fetch("relevant").map { |warning| warning.fetch("path") }).to eq(["app/models/order.rb"])
+    expect(result.fetch("warning_scope").fetch("global")).to be_empty
+    expect(result.fetch("warning_scope").fetch("other_count")).to eq(6)
+
+    output, error, status = cli("impact")
+    expect(status).to be_success, error
+    expect(output).to include("app/models/order.rb", "6 other")
+    expect(output).not_to include("app/models/order_helper_5.rb")
+    verbose, error, status = cli("impact", "--verbose")
+    expect(status).to be_success, error
+    expect(verbose).to include("app/models/order_helper_5.rb")
+  end
+
+  it "bounds representative explanations and preserves every reason in verbose output" do
+    10.times do |index|
+      write("app/services/worker_#{index}.rb", "class Worker#{index}; end\n")
+    end
+    write("spec/services/shared_spec.rb", "# fallback target\n")
+    commit
+    10.times do |index|
+      write("app/services/worker_#{index}.rb", "class Worker#{index}; def call; true; end; end\n")
+    end
+
+    output, error, status = cli("impact", "--explain")
+    expect(status).to be_success, error
+    expect(output.lines.grep(/direct target for/).size).to eq(1)
+    expect(output.lines.size).to be < 20
+    expect(output).to include("7 more causes")
+
+    verbose, error, status = cli("impact", "--explain", "--verbose")
+    expect(status).to be_success, error
+    expect(verbose.lines.grep(/direct target for/).size).to eq(10)
+    expect(impact.fetch("selection_evidence").fetch("spec/services/shared_spec.rb").size).to eq(10)
+  end
+
+  it "bounds long caller paths and reports omitted links while keeping full JSON evidence" do
+    write("app/models/seed.rb", "class Seed; end\n")
+    12.times do |index|
+      target = index.zero? ? "Seed.new" : "Step#{index - 1}.new"
+      write("app/services/step#{index}.rb", "class Step#{index}; def call; #{target}; end; end\n")
+    end
+    write("spec/services/step11_spec.rb", "Step11.new\n")
+    commit
+    write("app/models/seed.rb", "class Seed; def call; true; end; end\n")
+
+    output, error, status = cli("impact", "--explain")
+    expect(status).to be_success, error
+    expect(output.lines.size).to be < 30
+    expect(output).to include("caller links toward the changed seed omitted")
+    expect(impact.fetch("predecessors").size).to be >= 12
+    summary = impact("--explain", "--summary")
+    links = summary.dig("targets", "examples", 0, "caller_path", "links")
+    expect(links).to include("total" => 12, "omitted" => 4)
+    expect(links.fetch("examples").size).to eq(8)
+
+    verbose, error, status = cli("impact", "--explain", "--verbose")
+    expect(status).to be_success, error
+    expect(verbose).not_to include("caller links toward the changed seed omitted")
+    expect(verbose).to include("app/services/step0.rb", "app/models/seed.rb")
+  end
+end

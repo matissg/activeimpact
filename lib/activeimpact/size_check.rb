@@ -15,7 +15,7 @@ module ActiveImpact
       @changes.files.keys.sort.flat_map do |path|
         next [] unless path.start_with?("app/", "lib/") && path.end_with?(".rb")
         file = File.join(@changes.root, path)
-        next [] unless File.file?(file) && !File.symlink?(file)
+        next [] unless ProjectFiles.file?(@changes.root, path)
         compare(path, File.binread(file), @changes.previous(path))
       end
     end
