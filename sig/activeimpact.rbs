@@ -11,3 +11,39 @@ module ActiveImpact
 
   def self.scan: (String path) -> Array[FileStats]
 end
+
+module ActiveImpact
+  interface _ProjectChanges
+    def root: () -> String
+    def base: () -> String
+    def paths: () -> Array[String]
+  end
+
+  interface _SpecTargets
+    def targets: () -> Array[String]
+  end
+
+  class Audit
+    def initialize: (String root) -> void
+    def report: () -> Hash[Symbol, untyped]
+    def inspect_file: (String path) -> Hash[Symbol, untyped]
+  end
+
+  class Verification
+    def initialize: (_ProjectChanges changes, _SpecTargets plan, ?quality: String?, ?prepare: String?, ?coverage: bool) -> void
+    def run: () -> void
+
+    class SpecPlan
+      def initialize: (root: String, paths: Array[String], ?affected: Array[String], ?predecessors: Hash[String, Hash[Symbol, untyped]]) -> void
+      attr_reader targets: Array[String]
+      attr_reader unmapped: Array[String]
+      attr_reader mappings: Hash[String, Array[String]]
+      def to_h: () -> Hash[Symbol, untyped]
+    end
+  end
+
+  class SpecPlan < Verification::SpecPlan
+    def initialize: (_ProjectChanges changes, ?affected: Array[String]) -> void
+    def to_h: () -> { targets: Array[String], unmapped: Array[String], mappings: Hash[String, Array[String]] }
+  end
+end

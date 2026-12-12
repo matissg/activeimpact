@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "runner"
+require_relative "../verification"
 
 module ActiveImpact
   class Verification::SpecInventory
@@ -10,7 +10,7 @@ module ActiveImpact
 
     def initialize(root)
       @root = File.realpath(root)
-      @paths = Dir.glob("spec/**/*_spec.rb", base: @root).reject { |path| excluded?(path) }
+      @paths = ProjectFiles.glob(@root, "spec", "**/*_spec.rb").reject { |path| path.start_with?(*EXCLUDED) }
       @specs = @paths.to_set
       @by_directory = group_by_directory
     end
@@ -21,29 +21,22 @@ module ActiveImpact
 
     def exclusion(path)
       return "support, factory and fixture files are excluded" if path.start_with?(*EXCLUDED)
-      return "symlinked spec is excluded" if File.symlink?(File.join(@root, path))
-      "spec file is not present in the current checkout" if spec_path?(path) && !@specs.include?(path)
+      return "symlinked path is excluded" if ProjectFiles.symlink?(@root, path)
+      return "spec file is not present in the current checkout" if spec_path?(path) && !@specs.include?(path)
+      file = File.join(@root, path)
+      "non-regular path is excluded" if File.exist?(file) && !File.file?(file) && source_path?(path)
     end
 
     def select(path, fallback: true)
-      return unless supported?(path)
       return [[path], :direct_spec, nil] if @specs.include?(path)
-
       stems = spec_stems(path)
+      return unless stems.any? || spec_path?(path)
       exact = stems.map { |stem| "#{stem}_spec.rb" }.select { |spec| @specs.include?(spec) }
       return [exact, :exact, nil] if exact.any? || !fallback
       fallback_specs(stems, path)
     end
 
     private
-
-    def excluded?(path)
-      path.start_with?(*EXCLUDED) || File.symlink?(File.join(@root, path)) || !File.file?(File.join(@root, path))
-    end
-
-    def supported?(path)
-      spec_path?(path) || source_path?(path)
-    end
 
     def spec_path?(path)
       path.start_with?("spec/") && path.end_with?("_spec.rb")

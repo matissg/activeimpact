@@ -27,7 +27,7 @@ module ActiveImpact
       in ["scan", *options] then scan(options)
       in ["audit", *options] then audit(options)
       in ["snapshot", *options] then snapshot(options)
-      in ["inspect", *options] then inspect(options)
+      in ["inspect", *options] then run_inspect(options)
       in ["check-size" | "plan" | "impact" | "verify" => command, *options] then changed(command, options)
       else raise ArgumentError, USAGE
       end
@@ -44,7 +44,7 @@ module ActiveImpact
       Commands::Audit.new.run(args)
     end
 
-    def inspect(args)
+    def run_inspect(args)
       require_relative "commands/inspect"
       Commands::Inspect.new.run(args)
     end
@@ -72,9 +72,10 @@ module ActiveImpact
       impact = options[:impact] ? Audit.impact(changes) : {}
       plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths, affected: impact.fetch(:affected, []),
         predecessors: impact.fetch(:predecessors, {}))
-      scope = Verification::Scope.new(root: changes.root, paths: changes.paths)
+      scope = Verification::Scope.new(root: changes.root, paths: changes.paths,
+        previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
       print_plan(changes, plan, options, impact, scope)
-      Verification::Runner.new(changes, plan, **options[:hooks]).run if command == "verify"
+      Verification.new(changes, plan, **options[:hooks]).run if command == "verify"
     end
 
     def check_size(command, changes, options)
@@ -101,13 +102,21 @@ module ActiveImpact
         hook_options(opts, options[:hooks]) if command == "verify"
         opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if command == "verify"
         opts.on("--explain", "Explain selection reasons and one caller path") { options[:explain] = true } if %w[impact verify].include?(command)
-        opts.on("--verbose", "List all paths and warning diagnostics") { options[:verbose] = true } if %w[plan impact verify].include?(command)
-        opts.on("--format FORMAT", %w[text markdown], "Select human output format") { |format| options[:format] = format } if command == "impact"
-        opts.on("--json", "Print the plan as JSON") { options[:json] = true } if %w[plan impact].include?(command)
+        output_options(opts, options, command) if %w[plan impact verify].include?(command)
       end
       parser.parse!(args)
       validate_options(command, args, options, parser)
+      Presentation::Summary.validate(options) if options[:summary]
       options
+    end
+
+    def output_options(opts, options, command)
+      opts.on("--verbose", "List all paths and warning diagnostics") { options[:verbose] = true }
+      opts.on("--format FORMAT", %w[text markdown], "Select human output format") { |format| options[:format] = format } if command == "impact"
+      if %w[plan impact].include?(command)
+        require_relative "presentation/summary"
+        Presentation::Summary.options(opts, options, "Print the plan as JSON")
+      end
     end
 
     def validate_options(command, args, options, parser)
@@ -131,7 +140,7 @@ module ActiveImpact
     def print_plan(changes, plan, options, impact, scope)
       formatter = Presentation::PlanFormatter.new(changes: changes, plan: plan, impact: impact,
         verification_scope: scope, format: options[:format] || "text", json: options[:json],
-        verbose: options[:verbose], explain: options[:explain])
+        verbose: options[:verbose], explain: options[:explain], summary: options[:summary])
       puts formatter.render
     end
   end

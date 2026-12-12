@@ -2,28 +2,31 @@
 
 require "json"
 require "optparse"
+require_relative "../presentation/summary"
 
 module ActiveImpact
   module Commands
     class Inspect
       def run(args)
         require_relative "../audit"
-        json = parse(args)
-        result = ::ActiveImpact::Audit.new(".").inspect(args.first)
-        json ? puts(JSON.generate(result)) : print_inspection(result)
+        options = parse(args)
+        result = ::ActiveImpact::Audit.new(".").inspect_file(args.first)
+        return print_inspection(result) unless options[:json]
+        puts JSON.generate(options[:summary] ? Presentation::Summary.inspection(result) : result)
       end
 
       private
 
       def parse(args)
-        json = false
+        options = {}
         parser = OptionParser.new do |opts|
           opts.banner = "Usage: activeimpact inspect PATH [options]"
-          opts.on("--json", "Print full inspection evidence as JSON") { json = true }
+          Presentation::Summary.options(opts, options, "Print full inspection evidence as JSON")
         end
         parser.parse!(args)
+        Presentation::Summary.validate(options)
         raise ArgumentError, parser.to_s unless args.one?
-        json
+        options
       end
 
       def print_inspection(result)
@@ -41,13 +44,13 @@ module ActiveImpact
       end
 
       def reference_examples(groups)
-        groups.flat_map do |path, references|
+        groups.lazy.flat_map do |path, references|
           references.map { |reference| "#{path}:#{reference[:line] || "?"} #{reference[:kind]} #{reference[:detail]}" }
         end.first(5).join(", ")
       end
 
       def spec_examples(matches)
-        matches.flat_map do |path, evidence|
+        matches.lazy.flat_map do |path, evidence|
           evidence.map { |item| "#{path} (#{item[:match]} from #{item[:source]})" }
         end.first(5).join(", ")
       end

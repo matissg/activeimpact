@@ -35,12 +35,11 @@ module ActiveImpact
       raise ArgumentError, "Unsafe inspect path" if path.to_s.split(/[\\\/]/).include?("..") || path.to_s.include?("\0")
       absolute = File.expand_path(path, @index.root)
       raise ArgumentError, "Inspect path is a directory" if absolute == @index.root && File.directory?(absolute)
-      raise ArgumentError, "Inspect path is outside the analyzed root" unless absolute.start_with?("#{@index.root}/")
-      relative = absolute.delete_prefix("#{@index.root}/")
-      raise ArgumentError, "Inspect path crosses a symlink boundary" if symlink_path?(relative)
+      raise ArgumentError, "Inspect path is outside the analyzed root" unless absolute.start_with?(File.join(@index.root, ""))
+      relative = absolute.delete_prefix(File.join(@index.root, ""))
+      raise ArgumentError, "Inspect path crosses a symlink boundary" if ProjectFiles.symlink?(@index.root, relative)
       raise ArgumentError, "Inspect path is a directory" if File.directory?(absolute)
-      raise ArgumentError, "Inspect file does not exist" unless File.file?(absolute)
-      raise ArgumentError, "Inspect path crosses a symlink boundary" unless File.realpath(absolute).start_with?("#{@index.root}/")
+      raise ArgumentError, "Inspect file does not exist or is not a regular project file" unless ProjectFiles.file?(@index.root, relative)
       validate_indexed(relative)
     rescue SystemCallError => error
       raise ArgumentError, "Cannot inspect path: #{error.message}"
@@ -50,14 +49,6 @@ module ActiveImpact
       return path if @index.files.key?(path)
       reason = (EXCLUDED.any? { |prefix| path.start_with?(prefix) }) ? "Inspect path is excluded from analysis" : "Inspect path has an unsupported file type"
       raise ArgumentError, reason
-    end
-
-    def symlink_path?(path)
-      current = @index.root
-      path.split("/").any? do |part|
-        current = File.join(current, part)
-        File.symlink?(current)
-      end
     end
 
     def grouped(edges, key)

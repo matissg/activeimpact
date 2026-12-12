@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "bundler"
 require "json"
 require "activeimpact/verification/scope"
 require_relative "../../support/repository"
@@ -17,9 +18,11 @@ RSpec.describe "Project verification" do
     File.chmod(0o755, write(path, "#!/bin/sh\n#{commands}\n"))
   end
 
-  def verify(*args)
-    executable("bin/bundle", 'printf "%s\\n" "$@" >> steps')
-    cli("verify", *args, env: {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"})
+  def verify(*args, bundle: 'printf "%s\\n" "$@" >> steps')
+    executable("bin/bundle", bundle)
+    Bundler.with_unbundled_env do
+      cli("verify", *args, env: {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"})
+    end
   end
 
   def steps
@@ -96,21 +99,19 @@ RSpec.describe "Project verification" do
   it "enables recursive coverage only on request and propagates the RSpec result" do
     write("app/models/shop/order.rb")
     write("spec/models/shop/order_spec.rb")
-    executable("bin/bundle", 'echo "$COVERAGE $COVERAGE_SNIPPETS $COVERAGE_ONLY" >> steps; exit 9')
-    env = {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"}
-    expect(cli("verify", "--coverage", env: env).last.exitstatus).to eq(9)
+    script = 'echo "$COVERAGE $COVERAGE_SNIPPETS $COVERAGE_ONLY" >> steps; exit 9'
+    expect(verify("--coverage", bundle: script).last.exitstatus).to eq(9)
     write("spec/requests/orders_spec.rb")
-    expect(cli("verify", "--coverage", env: env).last.exitstatus).to eq(9)
+    expect(verify("--coverage", bundle: script).last.exitstatus).to eq(9)
     expect(steps).to eq(["1 1 #{@root}/app/models/**/*", "1 1 #{@root}/app/**/*"])
   end
 
   it "scopes coverage to services when service specs are the only targets" do
     write("app/services/orders/submit.rb")
     write("spec/services/orders/submit_spec.rb")
-    executable("bin/bundle", 'echo "$COVERAGE $COVERAGE_SNIPPETS $COVERAGE_ONLY" >> steps; exit 9')
-    env = {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"}
+    script = 'echo "$COVERAGE $COVERAGE_SNIPPETS $COVERAGE_ONLY" >> steps; exit 9'
 
-    expect(cli("verify", "--coverage", env: env).last.exitstatus).to eq(9)
+    expect(verify("--coverage", bundle: script).last.exitstatus).to eq(9)
     expect(steps).to eq(["1 1 #{@root}/app/services/**/*"])
   end
 
@@ -143,13 +144,29 @@ RSpec.describe "Project verification" do
   end
 
   it "applies the 80 percent recommendation boundary only with at least 20 eligible specs" do
-    20.times { |index| write("spec/models/item_#{index}_spec.rb", "baseline\n") }
+    expect(plan).to include("selected_count" => 0, "eligible_spec_count" => 0,
+      "recommendation" => {"action" => "manual_review", "reason_codes" => ["no_targets"]})
+    19.times { |index| write("spec/models/item_#{index}_spec.rb", "baseline\n") }
+    expect(plan).to include("selected_count" => 19, "eligible_spec_count" => 19, "near_full" => false,
+      "recommendation" => {"action" => "selected_targets", "reason_codes" => []})
+    write("spec/models/item_19_spec.rb", "baseline\n")
     commit
     16.times { |index| write("spec/models/item_#{index}_spec.rb", "changed\n") }
-    expect(plan).to include("selected_count" => 16, "eligible_spec_count" => 20, "near_full" => true)
+    expect(plan).to include("selected_count" => 16, "eligible_spec_count" => 20, "near_full" => true,
+      "recommendation" => {"action" => "full_suite", "reason_codes" => ["near_full"]})
+    write(".rspec", "# changed options\n")
+    expected = {"action" => "full_suite", "reason_codes" => %w[shared_setup near_full]}
+    expect(plan.fetch("recommendation")).to eq(expected)
+    expect(plan("--summary").fetch("recommendation")).to eq(expected)
+    %w[text markdown].each do |format|
+      output, error, status = cli("impact", "--format", format)
+      expect(status).to be_success, error
+      expect(output).to include("full RSpec suite", "changes RSpec", "80%")
+    end
     commit
     15.times { |index| write("spec/models/item_#{index}_spec.rb", "changed again\n") }
-    expect(plan).to include("selected_count" => 15, "eligible_spec_count" => 20, "near_full" => false)
+    expect(plan).to include("selected_count" => 15, "eligible_spec_count" => 20, "near_full" => false,
+      "recommendation" => {"action" => "selected_targets", "reason_codes" => []})
   end
 
   it "resolves literal local .rspec requires and does not treat an unloaded support file as global" do
@@ -171,16 +188,61 @@ RSpec.describe "Project verification" do
     expect(ActiveImpact::Verification::Scope.new(root: @root, paths: ["spec/support/unloaded.rb"]).to_h.fetch(:recommend_full_suite)).to be(false)
   end
 
-  it "keeps a removed literal helper classified as global setup" do
-    write(".rspec", "--require ./spec/metrics_helper\n")
-    helper = write("spec/metrics_helper.rb", "METRICS = true\n")
-    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: ["spec/metrics_helper.rb"]).to_h
-    expect(scope.fetch(:recommend_full_suite)).to be(true)
-    expect(scope.fetch(:changes).first).to include(path: "spec/metrics_helper.rb", certainty: "global")
-    File.delete(helper)
-    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: ["spec/metrics_helper.rb"]).to_h
-    expect(scope.fetch(:recommend_full_suite)).to be(true)
-    expect(scope.fetch(:changes).first).to include(path: "spec/metrics_helper.rb", certainty: "global")
+  it "keeps deleted local requirements and respects explicitly relative features" do
+    write(".rspec", "--require ./spec/metrics_helper\n--require=metrics_helper.rb\n-r ./lib/setup\n--require 'other setup'\n--require external-gem\n")
+    helpers = [write("spec/metrics_helper.rb"), write("lib/setup.rb"), write("spec/other setup.rb")]
+    write("spec/lib/setup.rb")
+    commit
+    helpers.each { |path| File.delete(path) }
+    write("spec/lib/setup.rb", "# unrelated to an explicitly relative require")
+    result = plan
+    scope = result.fetch("verification_scope")
+    expect(scope.fetch("changes")).to contain_exactly(
+      hash_including("path" => "spec/metrics_helper.rb", "kind" => "rspec_require", "reason" => a_string_including("missing")),
+      hash_including("path" => "lib/setup.rb", "kind" => "rspec_require", "reason" => a_string_including("missing")),
+      hash_including("path" => "spec/other setup.rb", "kind" => "rspec_require", "reason" => a_string_including("missing"))
+    )
+    expect(scope.fetch("limitations")).to be_empty
+    expect(result.fetch("recommendation")).to eq("action" => "full_suite", "reason_codes" => %w[shared_setup no_targets])
+  end
+
+  it "distinguishes stale and updated require options after a rename" do
+    write(".rspec", "--require old_setup\n")
+    write("spec/old_setup.rb", "READY = true\n")
+    commit
+    git("mv", "spec/old_setup.rb", "spec/new_setup.rb")
+    stale = plan.dig("verification_scope", "changes")
+    expect(stale).to contain_exactly(hash_including("path" => "spec/old_setup.rb", "reason" => a_string_including("missing")))
+
+    write(".rspec", "-rnew_setup\n")
+    updated = plan.dig("verification_scope", "changes")
+    expect(updated).to include(
+      hash_including("path" => "spec/old_setup.rb", "reason" => a_string_including("baseline")),
+      hash_including("path" => "spec/new_setup.rb", "reason" => a_string_including("current"))
+    )
+    expect(updated.map { |row| row.fetch("reason") }.join).not_to include("missing")
+  end
+
+  it "tracks both paths when a bare feature moves between default load directories" do
+    write(".rspec", "--require setup_metrics\n")
+    write("spec/setup_metrics.rb", "READY = true\n")
+    commit
+    FileUtils.mkdir_p(File.join(@root, "lib"))
+    git("mv", "spec/setup_metrics.rb", "lib/setup_metrics.rb")
+
+    expect(plan.dig("verification_scope", "changes")).to contain_exactly(
+      hash_including("path" => "spec/setup_metrics.rb", "reason" => a_string_including("baseline")),
+      hash_including("path" => "lib/setup_metrics.rb", "reason" => a_string_including("current"))
+    )
+  end
+
+  it "reports competing local files without guessing a global require" do
+    write(".rspec", "-r shared\n")
+    paths = %w[lib/shared.rb spec/shared.rb]
+    paths.each { |path| write(path) }
+    scope = ActiveImpact::Verification::Scope.new(root: @root, paths: paths).to_h
+    expect(scope.fetch(:limitations).join).to include("ambiguous")
+    expect(scope.fetch(:changes)).to be_empty
   end
 
   it "reports ambiguous .rspec requires without evaluating command substitutions" do
@@ -229,6 +291,38 @@ RSpec.describe "Project verification" do
     _output, error, status = cli("impact", "--format", "markdown", "--json")
     expect(status).not_to be_success
     expect(error).to include("cannot be combined")
+  end
+
+  it "rechecks targets after preparation and skips execution if a spec was removed or redirected" do
+    path = "spec/system/account_spec.rb"
+    write(path)
+    Dir.mktmpdir do |outside|
+      File.write(File.join(outside, "external_spec.rb"), "# benign outside fixture")
+      executable("bin/prepare", "echo prepared >> steps; rm #{path}; ln -s #{outside}/external_spec.rb #{path}")
+      output, error, status = verify("--prepare", "bin/prepare")
+      expect(status).not_to be_success
+      expect(output).to include("Recommended next step")
+      expect(error).to include("no longer point to regular project spec files", path)
+      expect(steps).to eq(["prepared"])
+    end
+  end
+
+  it "excludes linked and special spec entries from fallback counts and execution" do
+    Dir.mktmpdir do |outside|
+      external = File.join(outside, "external_spec.rb")
+      File.write(external, "# benign outside fixture")
+      write("app/services/account.rb", "class Account; end")
+      write("spec/services/ordinary_spec.rb")
+      File.symlink(external, File.join(@root, "spec/services/linked_spec.rb"))
+      File.symlink(File.join(outside, "missing"), File.join(@root, "spec/services/broken_spec.rb"))
+      File.symlink(outside, File.join(@root, "spec/services/nested"))
+      File.mkfifo(File.join(@root, "spec/services/pipe_spec.rb"))
+      result = plan
+      expect(result).to include("eligible_spec_count" => 1, "targets" => ["spec/services/ordinary_spec.rb"])
+      expect(result.fetch("fallback_causes").first).to include("raw_match_count" => 1)
+      expect(verify.last).to be_success
+      expect(steps).to eq(%w[exec rspec spec/services/ordinary_spec.rb])
+    end
   end
 
   it "stops before RSpec on size and quality failures and returns the failing exit status" do

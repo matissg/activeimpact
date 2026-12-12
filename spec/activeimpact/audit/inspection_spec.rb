@@ -37,6 +37,26 @@ RSpec.describe "activeimpact inspect" do
     expect(Dir.glob("**/*", base: @root).sort).to eq(before)
   end
 
+  it "bounds inspection files, duplicate sites and displayed names while preserving exact counts" do
+    name = "Method" + ("Name" * 70)
+    write("app/services/submit.rb", "class Submit; def #{name}; end; end\n")
+    7.times do |index|
+      write("app/controllers/orders_#{index}.rb", "Submit.new\n" * 10)
+      write("spec/services/flow_#{index}_spec.rb", "Submit.new\n")
+    end
+    report = inspect_json("app/services/submit.rb")
+    raw = inspect_file("app/services/submit.rb", "--json", "--summary")
+    summary = JSON.parse(raw)
+    expect(summary).to include("view" => "summary", "command" => "inspect", "schema_version" => 1,
+      "discovery" => report.fetch("discovery"))
+    expect(summary.dig("incoming_production_callers", "total")).to eq(7)
+    expect(summary.dig("incoming_test_references", "omitted")).to eq(2)
+    expect(summary.dig("spec_matches", "total")).to eq(7)
+    expect(summary.dig("incoming_production_callers", "examples", 0, "locations")).to include("total" => 10, "omitted" => 2)
+    expect(summary.dig("methods", "examples", 0, "name").length).to be <= 240
+    expect(raw).not_to include(name, @root)
+  end
+
   it "rejects directories, missing, excluded, unsupported and out-of-root paths" do
     write("app/services/submit.rb", "class Submit; end\n")
     write("spec/fixtures/data_spec.rb", "Submit.new\n")
@@ -53,6 +73,26 @@ RSpec.describe "activeimpact inspect" do
       _output, error, status = cli("inspect", path)
       expect(status).not_to be_success
       expect(error.downcase).to include(message.downcase)
+    end
+  end
+
+  it "omits linked audit directories and rejects a sibling that shares the root prefix" do
+    Dir.mktmpdir("sibling", File.dirname(@root)) do |container|
+      @root = File.join(container, "project")
+      sibling = File.join(container, "project-other")
+      FileUtils.mkdir_p(sibling)
+      external = File.join(sibling, "external.rb")
+      File.write(external, "class External; end")
+      write("app/models/account.rb", "class Account; end")
+      File.symlink(sibling, File.join(@root, "config"))
+      File.symlink(sibling, File.join(@root, "app/linked"))
+
+      output, error, status = cli("audit", "--json")
+      expect(status).to be_success, error
+      expect(JSON.parse(output).fetch("files").map { |file| file.fetch("path") }).to eq(["app/models/account.rb"])
+      _output, error, status = cli("inspect", external)
+      expect(status).not_to be_success
+      expect(error).to include("outside the analyzed root")
     end
   end
 

@@ -5,27 +5,36 @@ require "stringio"
 
 module ActiveImpact
   class Changes
-    attr_reader :root, :base, :files, :paths
+    attr_reader :root, :base, :files, :paths, :previous_paths
 
     def initialize(root: ".", base: nil)
       @root = File.realpath(root)
       @base = git("merge-base", "HEAD", resolve(base || default_ref)).strip
       @files = {}
       @originals = {}
+      @previous_paths = Set.new
       @paths = []
       collect
     end
 
     def previous(path)
       original = files.fetch(path)
-      previous_sources[original] if original
+      baseline_sources[original] if original
+    end
+
+    def previous_rspec_options
+      baseline_sources[".rspec"] if @originals.key?(".rspec")
     end
 
     def previous_sources
-      @previous_sources ||= read_blobs
+      baseline_sources.except(".rspec")
     end
 
     private
+
+    def baseline_sources
+      @baseline_sources ||= read_blobs
+    end
 
     def git(*args, input: "")
       output, error, status = Open3.capture3("git", "--no-optional-locks", *args, chdir: root, stdin_data: input)
@@ -54,7 +63,10 @@ module ActiveImpact
         raise ArgumentError, "Unmerged path: #{path}" if status == "U"
         destination = status.start_with?("R") ? fields.shift : path
         paths.push(path, destination)
-        @originals[path] = oid if mode.start_with?(":100") && ruby_source?(path)
+        if mode.start_with?(":100")
+          @previous_paths << path
+          @originals[path] = oid if ruby_source?(path) || path == ".rspec"
+        end
         files[destination] = (status == "A") ? nil : path unless status == "D"
       end
       collect_untracked
@@ -63,7 +75,7 @@ module ActiveImpact
 
     def collect_untracked
       git("ls-files", "-z", "--others", "--exclude-standard", "--", ".").split("\0").each do |path|
-        files[path] = @originals.key?(path) ? path : nil
+        files[path] = previous_paths.include?(path) ? path : nil
         paths << path
       end
     end

@@ -46,6 +46,21 @@ RSpec.describe ActiveImpact do
     expect(rows.map(&:lines)).to eq([2, 1, 1, 0])
   end
 
+  it "scans a directly supplied directory but omits discovered links and special files" do
+    Dir.mktmpdir do |outside|
+      File.write(File.join(outside, "other.rb"), "class Other; end")
+      ordinary = write("ordinary.rb", "class Ordinary; end")
+      File.symlink(outside, File.join(@dir, "linked"))
+      linked_file = File.join(@dir, "linked.rb")
+      File.symlink(File.join(outside, "other.rb"), linked_file)
+      File.mkfifo(File.join(@dir, "pipe.rb"))
+
+      expect(described_class.scan(@dir).map(&:path)).to eq([ordinary])
+      expect(described_class.scan(File.join(@dir, "linked")).map(&:path)).to eq([File.join(@dir, "linked", "other.rb")])
+      expect { described_class.scan(linked_file) }.to raise_error(ArgumentError)
+    end
+  end
+
   it "prints the prerelease version" do
     output, _, status = cli("version")
     expect(status).to be_success

@@ -6,11 +6,9 @@ module ActiveImpact
   module Architecture
     class Comparison
       def initialize(baseline:, current:, files:, edges:)
-        @baseline, @current, @files, @edges = baseline, current, files, edges
-        @relationship_examples = relationship_example_index
-        @relationships = relation_changes
-        @metrics = ComparisonMetrics.new(baseline, current, files,
-          added_relationships: @relationships[:added]).to_h
+        @baseline, @current = baseline, current
+        @relationships = relation_changes(edges)
+        @metrics = ComparisonMetrics.new(baseline, current, files, relationships: @relationships).to_h
       end
 
       def to_h
@@ -18,6 +16,7 @@ module ActiveImpact
           analyzer_version_changed: value(@baseline, "analyzer_version") != value(@current, "analyzer_version"),
           complete: @metrics[:complete], confidence: @metrics[:confidence], totals: @metrics[:totals],
           groups: @metrics[:groups], relationships: @relationships, warnings: warning_changes,
+          reachability: @metrics[:reachability],
           incomplete_scope: @metrics[:incomplete_scope], observations: @metrics[:observations]
         }
       end
@@ -28,6 +27,7 @@ module ActiveImpact
         lines.concat(group_lines(verbose ? nil : 5))
         lines.concat(relationship_lines(verbose ? nil : 3))
         lines.concat(warning_lines(verbose ? nil : 3))
+        lines.concat(reachability_lines)
         append_incomplete(lines, verbose) unless @metrics[:complete]
         lines << "Analyzer version changed; shared metric definitions remain compatible." if value(@baseline, "analyzer_version") != value(@current, "analyzer_version")
         lines
@@ -40,30 +40,32 @@ module ActiveImpact
         hash.key?(key.to_sym) ? hash[key.to_sym] : hash[key]
       end
 
-      def relation_changes
+      def relation_changes(edges)
         before = normalized_relationships(value(@baseline, "relationships"))
         after = normalized_relationships(value(@current, "relationships"))
-        {added: (after.keys - before.keys).sort.map { |key| after[key].merge(current_example: example_path(after[key])) },
+        added = (after.keys - before.keys).sort
+        examples = relationship_examples(edges, added.to_set)
+        {added: added.map { |key| after[key].merge(current_example: examples[key]) },
          removed: (before.keys - after.keys).sort.map { |key| before[key] }}
       end
 
       def normalized_relationships(rows)
         rows.to_h do |row|
-          item = {from: value(row, "from"), to: value(row, "to"), evidence: value(row, "evidence").to_s}
-          [[item[:from], item[:to], item[:evidence]].join("\0"), item]
+          from, to, evidence = %w[from to evidence].map { |key| value(row, key).to_s }
+          [[from, to, evidence], {from: from, to: to, evidence: evidence}]
         end
       end
 
-      def relationship_example_index
-        @edges.sort_by { |edge| [edge[:source], edge[:line] || 0, edge[:target]] }.each_with_object({}) do |edge, index|
-          from, to = SourceGroup.for(edge[:source]), SourceGroup.for(edge[:target])
-          evidence = (edge[:kind] == :dynamic) ? "dynamic" : "static"
-          index[[from, to, evidence]] ||= edge[:source] if from != to
+      def relationship_examples(edges, added)
+        return {} if added.empty?
+        groups = Hash.new { |hash, path| hash[path] = SourceGroup.for(path) }
+        edges.each_with_object({}) do |edge, index|
+          source, target = edge.values_at(:source, :target)
+          next if SourceGroup.test?(source) || SourceGroup.test?(target)
+          key = [groups[source], groups[target], (edge[:kind] == :dynamic) ? "dynamic" : "static"]
+          next unless added.include?(key)
+          index[key] = source if !index.key?(key) || source < index[key]
         end
-      end
-
-      def example_path(relation)
-        @relationship_examples[[relation[:from], relation[:to], relation[:evidence]]]
       end
 
       def warning_changes
@@ -76,6 +78,12 @@ module ActiveImpact
       def warning_change(before, after)
         {before: before, after: after, delta: after - before,
          percent: before.zero? ? nil : (((after - before) * 100.0) / before).round(1)}
+      end
+
+      def reachability_lines
+        @metrics[:reachability].filter_map do |kind, change|
+          "Reachability · #{kind.to_s.tr("_", " ")}: #{format_change(change, "files")}" if change[:delta]&.nonzero?
+        end
       end
 
       def group_lines(limit)
@@ -151,15 +159,15 @@ module ActiveImpact
       METRICS = %w[files physical_lines ruby_files ruby_lines template_files template_lines methods long_methods max_decisions].freeze
       CATEGORIES = %w[application library tests specs test_support templates configuration migrations other].freeze
 
-      def initialize(baseline, current, files, added_relationships:)
+      def initialize(baseline, current, files, relationships:)
         @baseline, @current, @files = baseline, current, files
-        @relationships_added = added_relationships
+        @links = relationship_changes_by_group(relationships)
         @groups = group_changes
       end
 
       def to_h
         {complete: complete?, confidence: confidence, totals: total_changes, groups: @groups,
-         incomplete_scope: incomplete_scope, observations: observations}
+         incomplete_scope: incomplete_scope, observations: observations, reachability: reachability_changes}
       end
 
       private
@@ -199,6 +207,24 @@ module ActiveImpact
         end
       end
 
+      def reachability_changes
+        before, after = value(@baseline, "reachability"), value(@current, "reachability")
+        %w[reachable dynamic_only spec_only without_references].to_h do |key|
+          [key.to_sym, metric_change(value(before, key), value(after, key))]
+        end
+      end
+
+      def relationship_changes_by_group(relationships)
+        changes = {}
+        relationships.each do |status, rows|
+          rows.each do |relation|
+            (changes[relation[:from]] ||= Hash.new { |hash, key| hash[key] = [] })[[:outgoing, status]] << relation
+            (changes[relation[:to]] ||= Hash.new { |hash, key| hash[key] = [] })[[:incoming, status]] << relation
+          end
+        end
+        changes
+      end
+
       def group_changes
         (value(@baseline, "groups").keys | value(@current, "groups").keys).sort.to_h do |name|
           before, after = value(@baseline, "groups")[name], value(@current, "groups")[name]
@@ -209,8 +235,8 @@ module ActiveImpact
           end
           metrics = METRICS.to_h { |key| [key.to_sym, metric_change(value(before, key), value(after, key))] }
           row = {status: status, metrics: metrics, baseline_max_method: method_value(before),
-                 current_max_method: current_max_method(name)}
-          row[:changed] = changed_group?(row)
+                 current_max_method: method_value(after)}
+          row[:changed] = @links.key?(name) || changed_group?(row)
           [name, row]
         end
       end
@@ -225,11 +251,6 @@ module ActiveImpact
           row[:baseline_max_method] != row[:current_max_method]
       end
 
-      def current_max_method(group)
-        method = value(value(@current, "groups")[group], "max_method")
-        method && %w[path line name decisions body_lines].to_h { |key| [key.to_sym, value(method, key)] }
-      end
-
       def incomplete_scope
         current_files = @files.select { |file| file[:incomplete] }.map { |file| file[:path] }.sort
         {current_files: current_files, baseline_incomplete: !value(@baseline, "complete")}
@@ -240,8 +261,9 @@ module ActiveImpact
       end
 
       def observation(name, row)
-        added = @relationships_added.select { |relation| relation[:from] == name }
-        signals = observation_signals(row, added)
+        links = @links.fetch(name, {})
+        added = links.fetch([:outgoing, :added], [])
+        signals = observation_signals(row) + relationship_signals(links)
         return if signals.empty? && row[:status] == "continuing"
         {group: name, status: row[:status], ruby_line_delta: row[:metrics][:ruby_lines][:delta],
          physical_line_delta: row[:metrics][:physical_lines][:delta], template_line_delta: row[:metrics][:template_lines][:delta],
@@ -249,9 +271,15 @@ module ActiveImpact
          signals: signals, explanation: signals.join("; ")}
       end
 
-      def observation_signals(row, added)
-        [status_signal(row), growth_signal(row), method_count_signal(row),
-          decision_signal(row), focus_signal(row), ("added #{added.size} cross-group dependencies" if added.any?)].compact
+      def observation_signals(row)
+        [status_signal(row), growth_signal(row), method_count_signal(row), decision_signal(row), focus_signal(row)].compact
+      end
+
+      def relationship_signals(links)
+        links.map do |(direction, status), rows|
+          noun = (direction == :outgoing) ? "dependencies" : "incoming references"
+          "#{status} #{rows.size} cross-group #{noun}"
+        end
       end
 
       def status_signal(row)

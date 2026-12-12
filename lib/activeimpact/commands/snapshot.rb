@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "optparse"
 require "tempfile"
+require_relative "../presentation/summary"
 
 module ActiveImpact
   module Commands
@@ -19,7 +20,10 @@ module ActiveImpact
         report = ::ActiveImpact::Audit.new(options[:root]).report
         comparison = comparison_for(baseline, report)
         save_snapshot(options[:save], report[:architecture]) if options[:save]
-        return puts(JSON.generate(payload(report[:architecture], comparison))) if options[:json]
+        if options[:json]
+          data = options[:summary] ? Presentation::Summary.snapshot(report[:architecture], comparison) : payload(report[:architecture], comparison)
+          return puts(JSON.generate(data))
+        end
 
         print_overview(report[:architecture], comparison, options[:save])
       end
@@ -30,11 +34,12 @@ module ActiveImpact
         options = {root: ".", json: false}
         parser = OptionParser.new do |opts|
           opts.banner = "Usage: activeimpact snapshot [ROOT] [options]"
-          opts.on("--json", "Print compact architecture JSON") { options[:json] = true }
+          Presentation::Summary.options(opts, options, "Print complete architecture JSON")
           opts.on("--save PATH", "Save a complete snapshot without reports") { |path| options[:save] = path }
           opts.on("--compare PATH", "Compare a prior complete architecture snapshot") { |path| options[:compare] = path }
         end
         parser.parse!(args)
+        Presentation::Summary.validate(options)
         raise ArgumentError, parser.to_s if args.length > 1
         options[:root] = args.first if args.one?
         options

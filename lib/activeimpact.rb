@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "activeimpact/project_files"
 require_relative "activeimpact/definitions"
 require_relative "activeimpact/version"
 
@@ -9,8 +10,8 @@ module ActiveImpact
 
   def self.scan(path)
     files = if File.directory?(path)
-      Dir.glob("**/*.rb", base: path).map { |file| File.join(path, file) }
-    elsif File.file?(path) && File.extname(path) == ".rb"
+      ProjectFiles.glob(File.realpath(path), ".", "**/*.rb").map { |file| File.join(path, file) }
+    elsif File.extname(path) == ".rb" && !File.symlink?(path) && File.file?(path)
       [path]
     else
       raise ArgumentError, "Expected a Ruby file or directory: #{path}"

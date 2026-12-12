@@ -32,12 +32,40 @@ RSpec.describe "Change impact" do
 
   it "links changed names to callers at either revision and merges direct and inferred targets" do
     write("lib/client.rb", "class OldClient; end")
-    write("spec/legacy_spec.rb", "OldClient.new")
+    write("spec/legacy_spec.rb", '"OldClient".constantize')
     write("spec/current_spec.rb", "Client.new")
     write("spec/client_spec.rb", "")
     commit
     write("lib/client.rb", "class Client; end")
-    expect(impact.fetch("targets")).to eq(%w[spec/client_spec.rb spec/current_spec.rb spec/legacy_spec.rb])
+    result = impact
+    expect(result.fetch("targets")).to eq(%w[spec/client_spec.rb spec/current_spec.rb spec/legacy_spec.rb])
+    expect(result.fetch("predecessors")).to include(
+      "spec/legacy_spec.rb" => hash_including("historical" => true),
+      "spec/current_spec.rb" => hash_including("historical" => false)
+    )
+    expect(result.fetch("edges")).to include(hash_including("detail" => "OldClient", "kind" => "dynamic", "historical" => true))
+    legacy = impact("--explain", "--summary").dig("targets", "examples").find { |row| row.fetch("target") == "spec/legacy_spec.rb" }
+    expect(legacy.dig("caller_path", "links", "examples").first).to include("historical" => true, "kind" => "dynamic")
+    %w[text markdown].each do |format|
+      output, error, status = cli("impact", "--explain", "--format", format)
+      expect(status).to be_success, error
+      expect(output).to include("OldClient", "historical", "dynamic", "caller spec")
+    end
+  end
+
+  it "tracks each namespaced owner independently across a move" do
+    write("lib/first.rb", "module Shipping; class Client; end; end\n")
+    write("lib/second.rb", "class Shipping::Client; end\n")
+    write("spec/client_calls_spec.rb", "module Shipping; Client.new; end\n")
+    commit
+    git("mv", "lib/first.rb", "lib/moved.rb")
+    write("lib/second.rb", "class Shipping::Client; end # revised\n")
+    result = impact
+    owners = result.fetch("edges").select { |edge| edge["source"] == "spec/client_calls_spec.rb" }
+    expect(owners.map { |edge| edge.values_at("target", "historical") }).to contain_exactly(
+      ["lib/first.rb", true], ["lib/moved.rb", false], ["lib/second.rb", false]
+    )
+    expect(result.dig("predecessors", "spec/client_calls_spec.rb")).to include("target" => "lib/first.rb", "historical" => true)
   end
 
   it "selects a spec for a changed nested class reached through described_class" do
@@ -85,7 +113,9 @@ RSpec.describe "Change impact" do
 
     output, error, status = cli("impact", "--explain")
     expect(status).to be_success, error
-    expect(output).to include("additional target", "spec/contracts/routes_spec.rb", "spec/contracts/routes_spec.rb:1")
+    expect(output).to include("additional target", "caller spec", "spec/contracts/routes_spec.rb", "spec/contracts/routes_spec.rb:1")
+    expect(output).not_to include("changed spec")
+    expect(output).to include("direct target also selected")
     expect(output).to include("File-level path does not prove runtime execution")
 
     markdown, error, status = cli("impact", "--explain", "--format", "markdown")
@@ -154,6 +184,10 @@ RSpec.describe "Change impact" do
     expect(output.lines.size).to be < 30
     expect(output).to include("caller links toward the changed seed omitted")
     expect(impact.fetch("predecessors").size).to be >= 12
+    summary = impact("--explain", "--summary")
+    links = summary.dig("targets", "examples", 0, "caller_path", "links")
+    expect(links).to include("total" => 12, "omitted" => 4)
+    expect(links.fetch("examples").size).to eq(8)
 
     verbose, error, status = cli("impact", "--explain", "--verbose")
     expect(status).to be_success, error

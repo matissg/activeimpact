@@ -386,6 +386,57 @@ RSpec.describe "Project audit" do
     expect(signals).to include("Legacy#old", "Current#new")
   end
 
+  it "reports directed relationship changes when size and method identity stay flat" do
+    write("app/models/account.rb", "class Account; end")
+    write("app/services/pricing.rb", "class Pricing; end")
+    write("app/jobs/notify.rb", "class Notify; end")
+    write("spec/orders_spec.rb", "Notify.new")
+    controller = "app/controllers/orders_controller.rb"
+    source = ->(call) { "class OrdersController; def price; #{call}; end; end" }
+    write(controller, source.call("Account.new; Account.new; OrdersController.new"))
+    baseline = "before.json"
+    expect(cli("snapshot", "--save", baseline).last).to be_success
+    write(controller, source.call("Pricing.new; Pricing.new; OrdersController.new"))
+    write("spec/orders_spec.rb", "Account.new")
+
+    output, error, status = cli("audit", "--json", "--compare", baseline, "--output", "reports/substitution")
+    expect(status).to be_success, error
+    comparison = JSON.parse(output).fetch("comparison")
+    expect(comparison.fetch("relationships")).to eq(
+      "added" => [{"from" => "app/controllers", "to" => "app/services", "evidence" => "static", "current_example" => controller}],
+      "removed" => [{"from" => "app/controllers", "to" => "app/models", "evidence" => "static"}]
+    )
+    expect(comparison.fetch("groups").filter_map { |name, row| name if row.fetch("changed") }).to eq(%w[app/controllers app/models app/services])
+    expect(comparison.dig("groups", "app/controllers", "metrics").values.map { |metric| metric.fetch("delta") }.uniq).to eq([0])
+    expect(comparison.fetch("observations").map { |row| row.fetch("group") }).to eq(%w[app/controllers app/models app/services])
+    markdown = File.read(File.join(@root, "reports/substitution/summary.md"))
+    expect(markdown).to include("app/controllers", "app/models", "app/services", controller)
+    expect(comparison.dig("reachability", "reachable")).to include("before" => 0, "after" => 0, "delta" => 0, "percent" => nil)
+  end
+
+  it "distinguishes pure additions and removals from a change of evidence kind" do
+    write("app/models/order.rb", "class Order; end")
+    path = "app/controllers/orders_controller.rb"
+    write(path, "class OrdersController; def show; Order.new; end; end")
+    expect(cli("snapshot", "--save", "static.json").last).to be_success
+    write(path, 'class OrdersController; def show; "Order".constantize; end; end')
+    expect(cli("snapshot", "--save", "dynamic.json").last).to be_success
+    write(path, "class OrdersController; def show; true; end; end")
+    expect(cli("snapshot", "--save", "no_links.json").last).to be_success
+
+    [["dynamic.json", [], ["dynamic"]], ["no_links.json", ["dynamic"], []],
+      ["static.json", ["dynamic"], ["static"]]].each do |base, added, removed|
+      write(path, 'class OrdersController; def show; "Order".constantize; end; end') unless base == "dynamic.json"
+      output, error, status = cli("snapshot", "--json", "--compare", base)
+      expect(status).to be_success, error
+      comparison = JSON.parse(output).fetch("comparison")
+      expect(comparison.dig("relationships", "added").map { |row| row.fetch("evidence") }).to eq(added)
+      expect(comparison.dig("relationships", "removed").map { |row| row.fetch("evidence") }).to eq(removed)
+      expect(comparison.dig("groups", "app/controllers", "changed")).to be(true)
+      expect(comparison.dig("groups", "app/models", "changed")).to be(true)
+    end
+  end
+
   it "bounds the terminal comparison while keeping every changed group in saved Markdown" do
     12.times do |index|
       write("app/interactions/domain_#{index}/submit.rb", "class Submit#{index}; end\n")

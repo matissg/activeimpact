@@ -2,6 +2,9 @@
 
 require "json"
 require_relative "warning_summary"
+require_relative "summary"
+require_relative "plan_summary"
+require_relative "plan_explanation"
 
 module ActiveImpact
   module Presentation
@@ -14,23 +17,30 @@ module ActiveImpact
         "\r" => "&#10;", "\n" => "&#10;"
       }.freeze
 
-      def initialize(changes:, plan:, impact:, verification_scope:, format: "text", json: false, verbose: false, explain: false)
+      def initialize(changes:, plan:, impact:, verification_scope:, format: "text", json: false, verbose: false, explain: false, summary: false)
         @changes, @plan, @impact, @scope = changes, plan, impact, verification_scope.to_h
-        @format, @json, @verbose, @explain = format, json, verbose, explain
+        @recommendation = plan.recommendation(@scope)
+        @explanation = PlanExplanation.new(plan) if explain
+        @format, @json, @verbose, @explain, @summary = format, json, verbose, explain, summary
         @warning_summary = WarningSummary.new(changes: changes, impact: impact)
         @warnings = @warning_summary.to_h
       end
 
       def render
-        return JSON.generate(payload) if @json
+        return JSON.generate(@summary ? summary_payload : payload) if @json
         (@format == "markdown") ? markdown : text
       end
 
       private
 
+      def summary_payload
+        PlanSummary.new(changes: @changes, plan: @plan, impact: @impact, scope: @scope,
+          warnings: @warnings, recommendation: @recommendation).to_h(explain: @explain)
+      end
+
       def payload
         {base: @changes.base, changed: @changes.paths}.merge(@plan.to_h).merge(@impact)
-          .merge(verification_scope: @scope, warning_scope: @warnings)
+          .merge(verification_scope: @scope, warning_scope: @warnings, recommendation: @recommendation)
       end
 
       def text
@@ -113,7 +123,7 @@ module ActiveImpact
       end
 
       def markdown_explanations
-        examples = @verbose ? @plan.explanation_lines : @plan.explanation_lines(limit: 3, path_limit: 8)
+        examples = explanations
         ["", "## Selection evidence", *examples.map { |line| "- #{escape(line)}" },
           "- File-level references and convention matches do not prove runtime execution."]
       end
@@ -146,18 +156,20 @@ module ActiveImpact
       end
 
       def recommendation
-        return "run the full RSpec suite; focused verification is insufficient because #{scope_reasons.join("; ")}" if @scope[:recommend_full_suite]
-        return "run the full RSpec suite; selection reaches at least 80% of 20 or more eligible spec files" if @plan.near_full?
-        return "no RSpec target is selected; review unmapped and unsupported paths before deciding what to run" if @plan.targets.empty?
-        "review this static plan, then run the selected targets; broader testing depends on the change"
+        case @recommendation[:action]
+        when "full_suite"
+          reasons = @scope[:reasons].dup
+          reasons << "selection reaches at least 80% of 20 or more eligible spec files" if @recommendation[:reason_codes].include?("near_full")
+          "run the full RSpec suite; focused verification is insufficient because #{reasons.join("; ")}"
+        when "manual_review"
+          "no RSpec target is selected; review unmapped and unsupported paths before deciding what to run"
+        when "selected_targets"
+          "review this static plan, then run the selected targets; broader testing depends on the change"
+        end
       end
 
       def explanations
-        @verbose ? @plan.explanation_lines : @plan.explanation_lines(limit: 3, path_limit: 8)
-      end
-
-      def scope_reasons
-        @scope[:reasons].empty? ? ["project setup may affect focused verification"] : @scope[:reasons]
+        @explanation.lines(verbose: @verbose)
       end
 
       def share

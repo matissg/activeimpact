@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../activeimpact"
 require_relative "audit/diagnostic"
 require_relative "audit/rails_calls"
 require_relative "audit/ruby_facts"
@@ -38,8 +39,11 @@ module ActiveImpact
       graph = Graph.new(index, historical: historical)
       affected, predecessors = graph.affected_with_predecessors(changes.paths)
       edges = graph.edges.select { |edge| affected.include?(edge[:target]) }
+      complete = index.files.values.none? { |file| file[:incomplete] } &&
+        index.warning_details.none? { |warning| warning.kind == :baseline_parse }
       {affected: affected.to_a.sort, edges: edges, warnings: index.warnings.uniq,
-       predecessors: predecessors, warning_details: index.warning_details.uniq.map(&:to_h), limitations: LIMITATIONS}
+       predecessors: predecessors, complete: complete, warning_details: index.warning_details.uniq.map(&:to_h),
+       limitations: LIMITATIONS}
     end
 
     def initialize(root)
@@ -65,7 +69,7 @@ module ActiveImpact
       }
     end
 
-    def inspect(path)
+    def inspect_file(path)
       result = Inspection.new(index: @index, graph: @graph, classifier: method(:classification)).call(path)
       require_relative "verification/spec_plan"
       plan = Verification::SpecPlan.new(root: @index.root, paths: [result[:path]])

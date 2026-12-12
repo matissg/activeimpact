@@ -1,12 +1,9 @@
 # frozen_string_literal: true
 
+require_relative "project_files"
+
 module ActiveImpact
   class Verification
-    # Keep the original constructor identity while exposing its verification role.
-    # standard:disable Naming/ConstantName
-    Runner = self
-    # standard:enable Naming/ConstantName
-
     def initialize(changes, plan, quality: nil, prepare: nil, coverage: false)
       @changes = changes
       @plan = plan
@@ -16,24 +13,33 @@ module ActiveImpact
     end
 
     def run
+      targets = @plan.targets.dup
       env = {"ACTIVEIMPACT_BASE" => @changes.base}
       execute(@quality, env: env) if @quality
-      if @plan.targets.empty?
+      if targets.empty?
         puts "No spec targets found. RSpec skipped."
         return
       end
-      if @prepare && @plan.targets.any? { |path| path.start_with?("spec/system/") }
+      if @prepare && targets.any? { |path| path.start_with?("spec/system/") }
         execute(@prepare, env: env.merge("RAILS_ENV" => "test"))
       end
-      execute("bundle", "exec", "rspec", *@plan.targets, env: coverage_environment)
+      invalid = targets.reject { |path| safe_target?(path) }
+      raise ArgumentError, "RSpec targets no longer point to regular project spec files: #{invalid.join(", ")}" if invalid.any?
+      execute("bundle", "exec", "rspec", *targets, env: coverage_environment(targets))
     end
 
     private
 
-    def coverage_environment
+    def safe_target?(path)
+      path.start_with?("spec/") && path.end_with?("_spec.rb") &&
+        File.expand_path(path, @changes.root) == File.join(@changes.root, path) &&
+        ProjectFiles.file?(@changes.root, path)
+    end
+
+    def coverage_environment(targets)
       return {} unless @coverage
       env = {"COVERAGE" => "1", "COVERAGE_SNIPPETS" => "1"}
-      categories = @plan.targets.map { |path| path.split("/")[1] }.uniq
+      categories = targets.map { |path| path.split("/")[1] }.uniq
       category = categories.first
       scope = if categories.one? && %w[models components interactions services].include?(category)
         "app/#{category}"

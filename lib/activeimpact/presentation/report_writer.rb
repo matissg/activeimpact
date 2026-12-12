@@ -141,9 +141,12 @@ module ActiveImpact
         lines = ["## Architecture change", "", "Discovery confidence: #{comparison[:confidence]}."]
         lines.concat(comparison_total_lines(comparison[:totals]))
         lines.concat(comparison_warning_lines(comparison[:warnings]))
+        reachability = reachability_lines(comparison.fetch(:reachability, {}))
+        lines.concat(reachability)
         lines.concat(groups.map { |name, row| comparison_group_line(name, row) })
         lines.concat(comparison_relationship_lines(comparison[:relationships]))
-        lines << "No structural metric or relationship changed." if groups.empty? && comparison[:relationships].values.all?(&:empty?)
+        unchanged = groups.empty? && comparison[:relationships].values.all?(&:empty?) && reachability.empty?
+        lines << "No structural metric or relationship changed." if unchanged
         lines << "Analyzer version changed; shared metric definitions remain compatible." if comparison[:analyzer_version_changed]
         append_incomplete_scope(lines, comparison) unless comparison[:complete]
         lines.join("\n")
@@ -172,6 +175,12 @@ module ActiveImpact
         changes = warnings.select { |_kind, value| value[:delta] != 0 }
         return [] if changes.empty?
         ["Warning counts changed: #{changes.map { |kind, value| "#{markdown(kind)} #{value[:before]} → #{value[:after]} (#{value[:delta]})" }.join("; ")}."]
+      end
+
+      def reachability_lines(changes)
+        changes.filter_map do |kind, change|
+          "- Reachability, #{kind.to_s.tr("_", " ")} files: #{comparison_value(change)}." if change[:delta]&.nonzero?
+        end
       end
 
       def comparison_total_lines(totals)

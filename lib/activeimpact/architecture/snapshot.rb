@@ -14,6 +14,7 @@ module ActiveImpact
       COMMAND_HINT = "Generate one with `activeimpact audit --output DIR`."
 
       def self.load(path)
+        raise ArgumentError, "Cannot read architecture snapshot. Expected a regular file at #{path.inspect}" unless File.file?(path)
         snapshot = JSON.parse(File.read(path))
         validate(snapshot)
         snapshot

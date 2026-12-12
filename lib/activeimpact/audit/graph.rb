@@ -9,11 +9,11 @@ module ActiveImpact
       def initialize(index, historical: {})
         @index = index
         @templates = Templates.new(index.files)
-        @owners = Hash.new { |hash, key| hash[key] = [] }
+        @owners = Hash.new { |hash, key| hash[key] = {} }
         index.files.each do |path, row|
-          row[:constants].each { |name| @owners[name] << path } unless Audit.test?(path)
+          row[:constants].each { |name| @owners[name][path] = false } unless Audit.test?(path)
         end
-        historical.each { |name, paths| @owners[name] |= paths }
+        historical.each { |name, paths| paths.each { |path| @owners[name][path] = true unless @owners[name].key?(path) } }
         @edges = build_edges
         @incoming = edges.group_by { |edge| edge[:target] }
         @outgoing = edges.group_by { |edge| edge[:source] }
@@ -64,14 +64,14 @@ module ActiveImpact
 
       def reference_edges
         @index.references.flat_map do |path, refs|
-          refs.flat_map { |ref| targets(path, ref).filter_map { |target| edge(path, ref, target) } }
+          refs.flat_map { |ref| targets(path, ref).filter_map { |target, historical| edge(path, ref, target, historical) } }
         end
       end
 
-      def edge(path, ref, target)
+      def edge(path, ref, target, historical)
         return if target == path
         {source: path, line: ref.line, target: target, kind: EDGE_KINDS.fetch(ref.kind, ref.kind),
-         detail: ref.name, historical: !@index.files.key?(target)}
+         detail: ref.name, historical: historical}
       end
 
       def template_edges
@@ -84,22 +84,24 @@ module ActiveImpact
       end
 
       def targets(path, ref)
+        return contextual_targets(path, ref) if ref.kind == :contextual
+        current = current_path_targets(path, ref)
+        current ? current.to_h { |target| [target, !@index.files.key?(target)] } : constant_owners(ref)
+      end
+
+      def current_path_targets(path, ref)
         case ref.kind
         when :require, :require_relative
           required_file(path, ref)
-        when :contextual
-          contextual_targets(path, ref)
         when :route
           @index.files.key?(ref.name) ? [ref.name] : []
         when :partial, :template, :layout
           @templates.render_targets(path, ref.name, ref.kind)
-        else
-          constant_paths(ref)
         end
       end
 
       def contextual_targets(path, ref)
-        matches = constant_paths(ref)
+        matches = constant_owners(ref)
         @index.warn(path: path, line: ref.line, kind: :unresolved_constant, message: "unresolved constant #{ref.name}") if matches.empty?
         matches
       end
@@ -110,7 +112,7 @@ module ActiveImpact
         @index.files.key?(feature) ? [feature] : []
       end
 
-      def constant_paths(ref)
+      def constant_owners(ref)
         name = ref.name.delete_prefix("::")
         scopes = ref.name.start_with?("::") ? [] : ref.scopes
         loop do
@@ -119,7 +121,7 @@ module ActiveImpact
             return @owners[qualified] if @owners.key?(qualified)
           end
           return @owners[name] if @owners.key?(name)
-          return [] if !name.include?("::") || %i[dynamic contextual scheduled].include?(ref.kind)
+          return {} if !name.include?("::") || %i[dynamic contextual scheduled].include?(ref.kind)
           name = name.rpartition("::").first
         end
       end

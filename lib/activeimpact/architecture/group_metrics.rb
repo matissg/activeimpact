@@ -9,7 +9,7 @@ module ActiveImpact
     class GroupMetrics
       def initialize(files, edges)
         @files, @edges = files, edges
-        @by_path = files.to_h { |file| [file[:path], file] }
+        @group_by_path = files.to_h { |file| [file[:path], SourceGroup.for(file[:path])] }
         @groups = Hash.new { |hash, name| hash[name] = [] }
         @parents = Hash.new { |hash, name| hash[name] = [] }
         files.each { |file| add_file(file) }
@@ -29,8 +29,6 @@ module ActiveImpact
       private
 
       def initialize_relationships
-        @production = Hash.new { |hash, name| hash[name] = Set.new }
-        @dynamic = Hash.new { |hash, name| hash[name] = Set.new }
         @static_in = Hash.new { |hash, name| hash[name] = Set.new }
         @static_out = Hash.new { |hash, name| hash[name] = Set.new }
         @dynamic_in = Hash.new { |hash, name| hash[name] = Set.new }
@@ -41,7 +39,7 @@ module ActiveImpact
       end
 
       def add_file(file)
-        group = SourceGroup.for(file[:path])
+        group = @group_by_path.fetch(file[:path])
         @groups[group] << file
         SourceGroup.parents(group).each { |parent| @parents[parent] << file }
       end
@@ -49,32 +47,31 @@ module ActiveImpact
       def collect_relationships
         @edges.each do |edge|
           source, target = edge.values_at(:source, :target)
-          next unless @by_path.key?(source)
+          next unless @group_by_path.key?(source)
           SourceGroup.test?(source) ? add_test_edge(source, target) : add_production_edge(edge, target)
         end
       end
 
       def add_test_edge(source, target)
-        @test_outgoing[SourceGroup.for(source)] << target
-        @test_incoming[SourceGroup.for(target)] << source if @by_path.key?(target)
+        @test_outgoing[group_for(source)] << target
+        @test_incoming[group_for(target)] << source if @group_by_path.key?(target)
       end
 
       def add_production_edge(edge, target)
-        @file_callers[target] << edge[:source] if @by_path.key?(target) && !SourceGroup.test?(target)
+        @file_callers[target] << edge[:source] if @group_by_path.key?(target) && !SourceGroup.test?(target)
         add_group_relationship(edge) unless SourceGroup.test?(target)
       end
 
       def add_group_relationship(edge)
-        from, to = SourceGroup.for(edge[:source]), SourceGroup.for(edge[:target])
+        from, to = group_for(edge[:source]), group_for(edge[:target])
         return if from == to
-        evidence, outgoing, incoming = relationship_indexes(edge[:kind])
-        evidence[from] << [to, edge[:source], edge[:target]]
+        outgoing, incoming = (edge[:kind] == :dynamic) ? [@dynamic_out, @dynamic_in] : [@static_out, @static_in]
         outgoing[from] << to
         incoming[to] << from
       end
 
-      def relationship_indexes(kind)
-        (kind == :dynamic) ? [@dynamic, @dynamic_out, @dynamic_in] : [@production, @static_out, @static_in]
+      def group_for(path)
+        @group_by_path.fetch(path) { SourceGroup.for(path) }
       end
 
       def group_summaries
@@ -128,19 +125,19 @@ module ActiveImpact
       end
 
       def relationships
-        rows = relation_rows(@production, :static) + relation_rows(@dynamic, :dynamic)
-        rows.uniq.sort_by { |row| row.values_at(:from, :to, :evidence) }
+        rows = relation_rows(@static_out, :static) + relation_rows(@dynamic_out, :dynamic)
+        rows.sort_by { |row| row.values_at(:from, :to, :evidence) }
       end
 
       def relation_rows(by_group, evidence)
         by_group.flat_map do |from, rows|
-          rows.map { |to, _source, _target| {from: from, to: to, evidence: evidence} }
+          rows.map { |to| {from: from, to: to, evidence: evidence} }
         end
       end
 
       def test_relationships
         rows = @test_incoming.flat_map do |to, sources|
-          sources.map { |source| {from: SourceGroup.for(source), to: to} }
+          sources.map { |source| {from: group_for(source), to: to} }
         end
         rows.uniq.sort_by { |row| row.values_at(:from, :to) }
       end
