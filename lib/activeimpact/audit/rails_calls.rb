@@ -1,24 +1,25 @@
 # frozen_string_literal: true
 
+require_relative "routes"
+
 module ActiveImpact
   class Audit
     class RailsCalls
+      include Routes
+
       def initialize(path, references, warnings)
         @path = path
         @references = references
         @warnings = warnings
-        @namespaces = []
+        @scope = ""
         @routing = path == "config/routes.rb" || path.start_with?("config/routes/")
       end
 
-      def record(node)
-        if @routing && node.name == :namespace
-          @namespaces << literal(node.arguments&.arguments&.first)
-          yield
-          @namespaces.pop
+      def record(node, &block)
+        record_lookup(node)
+        if @routing && !node.receiver
+          with_routes(node, &block)
         else
-          route(node) if @routing
-          record_lookup(node)
           yield
         end
       end
@@ -29,11 +30,15 @@ module ActiveImpact
         node.unescaped if node.is_a?(Prism::StringNode) || node.is_a?(Prism::SymbolNode)
       end
 
-      def keyword(node, name)
+      def option(node, name)
         options = node.arguments&.arguments&.last
         return unless options.is_a?(Prism::KeywordHashNode)
         pair = options.elements.grep(Prism::AssocNode).find { |item| literal(item.key) == name }
-        literal(pair&.value)
+        pair&.value
+      end
+
+      def keyword(node, name)
+        literal(option(node, name))
       end
 
       def record_lookup(node)
@@ -49,25 +54,6 @@ module ActiveImpact
         when :send, :public_send, :__send__
           warn_dynamic(node) unless literal(node.arguments&.arguments&.first)
         end
-      end
-
-      def route(node)
-        case node.name
-        when :resources, :resource
-          names = node.arguments&.arguments.to_a.filter_map { |argument| literal(argument) }
-          override = keyword(node, "controller")
-          names = [override] if override
-          warn_dynamic(node) if names.empty?
-          names.each { |name| controller(node, name) }
-        when :get, :post, :put, :patch, :delete, :match, :root
-          target = keyword(node, "to") || literal(node.arguments&.arguments&.first)
-          controller(node, target.split("#").first) if target&.include?("#")
-        end
-      end
-
-      def controller(node, name)
-        path = [*@namespaces, name].compact.join("/")
-        add(node, :route, "app/controllers/#{path}_controller.rb")
       end
 
       def add(node, kind, name)
