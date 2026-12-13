@@ -28,7 +28,7 @@ bundle exec activeimpact inspect app/services/orders/submit.rb --json
 bundle exec activeimpact plan --base origin/main
 bundle exec activeimpact impact --base origin/main --json
 bundle exec activeimpact impact --base origin/main --explain --format markdown
-bundle exec activeimpact check-size --base origin/main
+bundle exec activeimpact check-size --base origin/main --trusted-policy
 bundle exec activeimpact verify --base origin/main --impact
 ```
 
@@ -45,6 +45,54 @@ history for Git to find the merge base. An invalid explicit base fails the check
 The comparison includes net committed, staged and unstaged changes plus
 non-ignored untracked files. Renames include both paths for test selection.
 Deleted sources still contribute to the plan. All paths are project-relative.
+
+## Repository policy
+
+An optional `.activeimpact.yml` configures size limits and the fixed advisory
+level for uncertain references. Missing policy keeps the existing 15-line
+method and 150-line type limits. Policy is safe YAML; it never loads Rails or
+executes application code.
+
+```yaml
+version: 1
+limits:
+  method: 15
+  type: 150
+uncertain_references: advisory
+```
+
+With no file, `bundle exec activeimpact check-size` uses the defaults. To select
+the example explicitly, run:
+
+```sh
+bundle exec activeimpact check-size --policy .activeimpact.yml
+```
+
+Version 1 accepts integer limits from 1 to 1000. Unknown fields, duplicate keys,
+aliases, tags, unsupported versions, malformed values and files over 16 KiB
+fail with fixed, actionable errors. Policy paths must be repository-relative
+regular files without symlinks. `snapshot` remains independent of this policy.
+
+For local commands, the worktree `.activeimpact.yml` is loaded automatically.
+Defaults are overridden by the selected file, then by `--method-limit` and
+`--type-limit`. `--policy PATH` selects another safe relative file. Use
+`--trusted-policy` in CI with an explicitly trusted `--base REF`: ActiveImpact
+reads the selected policy from that merge base, including when a pull request
+changes or deletes the worktree file. If it is absent from the trusted base,
+the defaults apply. Limit flags can tighten that trusted policy but cannot
+loosen it. For example, a malformed local policy fails with a nonzero exit:
+
+```yaml
+version: 1
+limits:
+  method: "fifteen"
+```
+
+Running `bundle exec activeimpact check-size` with this malformed file exits
+with an error naming `limits` and does not print the file contents.
+
+`check-size` and `verify` accept `--policy PATH` and `--trusted-policy`.
+The trusted mode is opt-in so existing flag behavior stays compatible.
 
 ## Workflow for coding agents
 
@@ -88,8 +136,8 @@ relationship, including records omitted from the summary.
 | `plan` | List changed files, runnable specs and unmapped sources. Add `--json` for per-path mappings. |
 | `impact` | Extend the plan with transitive callers and their direct spec matches. Add `--json` for affected paths, reference locations and warnings. |
 | `snapshot` | Show a bounded architecture overview, optionally compare it and save one complete baseline JSON file. |
-| `check-size` | Check changed Ruby files under `app/` and `lib/`. New bodies allow 15 lines per method and 150 per class or module. |
-| `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection. |
+| `check-size` | Check changed Ruby files under `app/` and `lib/`. New bodies allow 15 lines per method and 150 per class or module. Supports repository policy and trusted base policy. |
+| `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection and the same policy options as `check-size`. |
 
 `impact` builds one current project index per invocation. It reads previous
 versions of changed Ruby files in a single Git batch to find callers of renamed

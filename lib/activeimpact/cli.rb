@@ -80,8 +80,11 @@ module ActiveImpact
 
     def check_size(command, changes, options)
       return unless %w[check-size verify].include?(command)
+      require_relative "policy"
       require_relative "size_check"
-      violations = SizeCheck.new(changes, **options[:limits]).violations
+      policy = Policy.new(changes, path: options[:policy], trusted: options[:trusted_policy])
+      limits = policy.effective_limits(options[:limits], trusted: options[:trusted_policy])
+      violations = SizeCheck.new(changes, **limits).violations
       raise ArgumentError, violations.join("\n") if violations.any?
       puts "Ruby size check passed against #{changes.base}"
     end
@@ -98,7 +101,7 @@ module ActiveImpact
       parser = OptionParser.new do |opts|
         opts.banner = "Usage: activeimpact #{command} [options]"
         opts.on("--base REF", "Compare with the merge base of REF and HEAD") { |ref| options[:base] = ref }
-        size_options(opts, options[:limits]) if %w[check-size verify].include?(command)
+        size_options(opts, options[:limits], options) if %w[check-size verify].include?(command)
         hook_options(opts, options[:hooks]) if command == "verify"
         opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if command == "verify"
         opts.on("--explain", "Explain selection reasons and one caller path") { options[:explain] = true } if %w[impact verify].include?(command)
@@ -122,13 +125,16 @@ module ActiveImpact
     def validate_options(command, args, options, parser)
       raise ArgumentError, parser.to_s unless args.empty?
       raise ArgumentError, "Limits must be positive" unless options[:limits].values.all?(&:positive?)
+      raise ArgumentError, "--trusted-policy requires --base REF or ACTIVEIMPACT_BASE" if options[:trusted_policy] && options[:base].nil?
       raise ArgumentError, "--format and --json cannot be combined" if options[:format] && options[:json]
       raise ArgumentError, "--explain for verify requires --impact" if command == "verify" && options[:explain] && !options[:impact]
     end
 
-    def size_options(opts, limits)
+    def size_options(opts, limits, options)
       opts.on("--method-limit N", Integer, "Maximum method body lines (15)") { |n| limits[:method_limit] = n }
       opts.on("--type-limit N", Integer, "Maximum class or module body lines (150)") { |n| limits[:type_limit] = n }
+      opts.on("--policy PATH", "Select a repository-relative YAML policy file") { |path| options[:policy] = path }
+      opts.on("--trusted-policy", "Read the selected policy from an explicit base") { options[:trusted_policy] = true }
     end
 
     def hook_options(opts, hooks)

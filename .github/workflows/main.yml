@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           cli=(bundle exec ruby -Ilib exe/activeimpact)
-          "${cli[@]}" check-size --base "$ACTIVEIMPACT_BASE"
+          "${cli[@]}" check-size --base "$ACTIVEIMPACT_BASE" --trusted-policy
           "${cli[@]}" impact --base "$ACTIVEIMPACT_BASE" --explain --json --summary \
             | ruby bin/agent/validate_impact_summary.rb
       - name: Run the default task

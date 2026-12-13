@@ -28,6 +28,7 @@ For substantial refactoring, run $ponytail:ponytail-audit first.
 - Against the story start, run `plan`, `impact --explain --json --summary` and `check-size`; compare the saved snapshot after each coherent edit.
 - Read completeness, warnings and recommendation fields. Treat no-targets and missing references as unknown; a failed CLI needs independent reproduction before a result can be claimed.
 - Run selected targets when the plan supports them; run `bundle exec rake` for a full-suite recommendation and before completing each story.
+- In CI, pass an explicit trusted base and `--trusted-policy` to size enforcement so pull-request policy edits cannot relax the base rules.
 - Keep generated evidence private, commit one coherent story at a time and review the complete release diff before qualification.
 
 ## Verification

@@ -32,6 +32,17 @@ module ActiveImpact
       baseline_sources.except(".rspec")
     end
 
+    def baseline_policy(path, max_bytes:)
+      entry = git("--literal-pathspecs", "ls-tree", "-z", base, "--", path).split("\0").first
+      return if entry.nil?
+      metadata, = entry.split("\t", 2)
+      mode, type, oid = metadata.split
+      raise ArgumentError, "Policy in the trusted base must be a regular file" unless type == "blob" && %w[100644 100755].include?(mode)
+      size = Integer(git("cat-file", "-s", oid))
+      raise ArgumentError, "ActiveImpact policy exceeds #{max_bytes} bytes" if size > max_bytes
+      git("cat-file", "blob", oid)
+    end
+
     private
 
     def baseline_sources
