@@ -8,6 +8,15 @@ the task, regardless of the session's default mode.
 
 For substantial refactoring, run $ponytail:ponytail-audit first.
 
+## Namespace naming
+
+- Use singular nouns for new namespace modules and path segments under
+  `lib/activeimpact`, such as `ActiveImpact::Command` and
+  `ActiveImpact::Integration`.
+- Preserve documented public names such as `ActiveImpact::Commands` and its
+  `commands/` require paths for compatibility. Do not add new plural namespace
+  trees or rename existing ones without a compatibility migration.
+
 ## Engineering principles
 
 - Build the smallest complete implementation.
