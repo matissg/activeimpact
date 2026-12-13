@@ -45,6 +45,8 @@ RSpec.describe "activeimpact review" do
     expect(report.to_s).not_to include(@root, "class Example")
     expect(report.dig("verification", "executed")).to be(false)
     expect(report.dig("verification", "selected_targets")).to eq(1)
+    expect(report.dig("recommendation", "action")).to eq("selected_targets")
+    expect(report.dig("corrective_feedback", "actions", 0, "reason")).to eq("missing_verification")
 
     write("lib/example.rb", method_source(12))
     report, error, status = review(base, "--trusted-policy")

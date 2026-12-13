@@ -14,5 +14,6 @@ RSpec.describe ActiveImpact::Presentation::Review do
     expect(summary.fetch("findings")).to include("total" => 8, "omitted" => 3)
     expect(summary.dig("findings", "examples")).to eq(full.fetch("findings").first(5))
     expect(summary.fetch("finding_summary")).to eq(full.fetch("finding_summary"))
+    expect(summary.fetch("corrective_feedback")).to eq(full.fetch("corrective_feedback"))
   end
 end

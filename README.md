@@ -118,6 +118,15 @@ the selected specs. Existing oversized definitions are informational until they
 grow. Possible duplicates, dynamic references and changed sources without a
 mapped spec remain advisory.
 
+Review JSON also includes `corrective_feedback`: at most three stable actions
+with a block, review or information decision, a fixed instruction, a structured
+relative location, a stable `next_check` key, omitted counts and a full local
+worktree evidence reference. Instructions use allowlisted reason codes; paths
+remain data and are never inserted into commands. The UTF-8 output limit is a
+safety bound, not an estimate of billed tokens. Ruby integrations can pass a
+current O2 verification assessment to `Presentation::Review`; a stale receipt
+then requests only the verification required by the current recommendation.
+
 ### Working-tree identity
 
 The review report's `worktree` object carries a versioned identity. Its

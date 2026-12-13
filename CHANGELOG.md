@@ -4,6 +4,7 @@
 
 - Assess verification receipts against current worktree inputs, plan recommendations and size policy.
 - Require explicit trusted host evidence for broader full-suite coverage and preserve unmapped-source review requirements.
+- Format deterministic, bounded corrective actions from review findings and required verification evidence.
 
 ## 0.1.0.alpha.4
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require_relative "corrective_feedback"
 require_relative "summary"
 
 module ActiveImpact
@@ -8,12 +9,13 @@ module ActiveImpact
     class Review
       FINDING_LIMIT = 5
 
-      def initialize(report)
-        @report = report
+      def initialize(report, verification: nil)
+        @report, @verification = report, verification
       end
 
       def render(summary: false)
         payload = summary ? summarized : @report
+        payload = payload.merge(corrective_feedback: CorrectiveFeedback.new(@report, verification: @verification).to_h)
         JSON.generate(Summary.bounded_strings(payload))
       end
 

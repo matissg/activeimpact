@@ -2,6 +2,7 @@
 
 require_relative "audit"
 require_relative "size_check"
+require_relative "verification/scope"
 require_relative "verification/spec_plan"
 require_relative "verification/worktree_fingerprint"
 
@@ -9,7 +10,6 @@ module ActiveImpact
   class Review
     EXIT_CODES = {"clean" => 0, "review_required" => 2, "policy_failure" => 3, "analysis_failure" => 4}.freeze
     SEVERITIES = %w[error advisory info].freeze
-    SEVERITY_ORDER = SEVERITIES.each_with_index.to_h.freeze
     ACTIONS = {
       size_growth: "Reduce the changed definition to its limit or review the policy with a trusted maintainer.",
       existing_size_debt: "Keep the existing definition from growing while reducing it when practical.",
@@ -47,11 +47,15 @@ module ActiveImpact
     def initialize(changes, policy:, limits:, policy_source:, fingerprint:, starting_observation:)
       @changes, @policy, @limits, @policy_source = changes, policy, limits, policy_source
       @fingerprint, @starting_observation = fingerprint, starting_observation
+      size_paths = changes.files.keys.grep(/\A(?:app|lib)\/.*\.rb\z/)
       @index = Audit::Index.new(changes.root, definition_paths: size_paths)
       @impact = Audit.impact(changes, index: @index)
       @size_check = SizeCheck.new(changes, **limits, current_definitions: @index.definitions)
       @plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths,
         affected: @impact[:affected], predecessors: @impact[:predecessors])
+      @scope = Verification::Scope.new(root: changes.root, paths: changes.paths,
+        previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
+      @recommendation = @plan.recommendation(@scope.to_h)
     end
 
     def to_h
@@ -67,6 +71,7 @@ module ActiveImpact
       {schema_version: 1, command: "review", base: @changes.base, head: worktree[:head],
        complete: complete, result: result, exit_code: EXIT_CODES.fetch(result),
        worktree: worktree,
+       changed_count: @changes.paths.size, recommendation: @recommendation,
        policy: policy_details,
        comparison: {available: true, basis: "changed_definition_sizes", base: @changes.base, head: worktree[:head]},
        verification: {executed: false, selected_targets: @plan.targets.size, eligible_spec_count: @plan.eligible_spec_count},
@@ -166,7 +171,7 @@ module ActiveImpact
 
     def sort_key(row)
       location = row[:location] || {}
-      [SEVERITY_ORDER.fetch(row[:severity]), location[:path].to_s, location[:line] || 0, row[:code]]
+      [SEVERITIES.index(row[:severity]), location[:path].to_s, location[:line] || 0, row[:code]]
     end
 
     def result_for(findings, complete, worktree_status)
@@ -174,10 +179,6 @@ module ActiveImpact
       return "policy_failure" if findings.any? { |row| row[:code] == "size_growth" }
       return "review_required" if !complete || findings.any? { |row| row[:severity] == "advisory" }
       "clean"
-    end
-
-    def size_paths
-      @changes.files.keys.select { |path| path.start_with?("app/", "lib/") && path.end_with?(".rb") }
     end
   end
 end

@@ -86,4 +86,16 @@ module ActiveImpact
     def initialize: (_ChangedPaths changes, ?affected: Array[String]) -> void
     def to_h: () -> { targets: Array[String], unmapped: Array[String], mappings: Hash[String, Array[String]] }
   end
+
+  module Presentation
+    class CorrectiveFeedback
+      def initialize: (Hash[Symbol | String, untyped] report, ?verification: Hash[Symbol | String, untyped]?) -> void
+      def to_h: () -> Hash[String, untyped]
+    end
+
+    class Review
+      def initialize: (Hash[Symbol | String, untyped] report, ?verification: Hash[Symbol | String, untyped]?) -> void
+      def render: (?summary: bool) -> String
+    end
+  end
 end
