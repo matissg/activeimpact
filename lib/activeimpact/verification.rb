@@ -4,15 +4,35 @@ require_relative "project_files"
 
 module ActiveImpact
   class Verification
-    def initialize(changes, plan, quality: nil, prepare: nil, coverage: false)
+    require_relative "verification/worktree_fingerprint"
+    require_relative "verification/state_store"
+
+    def initialize(changes, plan, quality: nil, prepare: nil, coverage: false, impact: false, fingerprint_policy: nil)
       @changes = changes
       @plan = plan
       @quality = quality
       @prepare = prepare
       @coverage = coverage
+      @fingerprint = WorktreeFingerprint.new(changes, targets: plan.targets,
+        options: {coverage: coverage, impact: impact}, policy: fingerprint_policy,
+        hooks: {quality: quality, prepare: prepare})
+      @state_store = StateStore.new(@fingerprint.project_id, @fingerprint.worktree_id, root: changes.root) if changes.respond_to?(:root)
     end
 
     def run
+      start = @fingerprint.capture
+      save_state(status: "running", start: start.to_h)
+      begin
+        run_suite
+      ensure
+        finish = @fingerprint.capture
+        save_state(status: freshness(start, finish), start: start.to_h, finish: finish.to_h)
+      end
+    end
+
+    private
+
+    def run_suite
       targets = @plan.targets.dup
       env = {"ACTIVEIMPACT_BASE" => @changes.base}
       execute(@quality, env: env) if @quality
@@ -29,7 +49,18 @@ module ActiveImpact
       execute("bundle", "exec", "rspec", *targets, env: coverage_environment(root, targets))
     end
 
-    private
+    def freshness(start, finish)
+      return "unknown" unless start.complete && finish.complete
+      (start.identity_digest == finish.identity_digest) ? "current" : "stale"
+    end
+
+    def save_state(state)
+      return unless @state_store
+      return if @state_store.write(state)
+      warn "Could not record ActiveImpact verification freshness state."
+    rescue
+      warn "Could not record ActiveImpact verification freshness state."
+    end
 
     def safe_target?(root, path)
       path.start_with?("spec/") && path.end_with?("_spec.rb") &&

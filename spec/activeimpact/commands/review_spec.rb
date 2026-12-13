@@ -39,6 +39,10 @@ RSpec.describe "activeimpact review" do
     report, error, status = review(base, "--trusted-policy")
     expect(status.exitstatus).to eq(0), error
     expect(report).to include("result" => "clean", "complete" => true, "exit_code" => 0)
+    expect(report.dig("worktree", "status")).to eq("current")
+    expect(report.dig("worktree", "content_digest")).to match(/\A[0-9a-f]{64}\z/)
+    expect(report.dig("worktree", "inputs_digest")).to match(/\A[0-9a-f]{64}\z/)
+    expect(report.to_s).not_to include(@root, "class Example")
     expect(report.dig("verification", "executed")).to be(false)
     expect(report.dig("verification", "selected_targets")).to eq(1)
 
@@ -114,6 +118,7 @@ RSpec.describe "activeimpact review" do
     expect(status.exitstatus).to eq(2), error
     expect(summary.fetch("findings")).to include("total" => full.fetch("findings").size, "omitted" => full.fetch("findings").size - 5)
     expect(summary.fetch("finding_summary")).to eq(full.fetch("finding_summary"))
+    expect(summary.fetch("worktree")).to eq(full.fetch("worktree"))
     expect(summary.dig("findings", "examples").size).to eq(5)
     expect(review(base, "--summary").last).to eq(output)
     expect(review(base).last).to eq(full_output)
@@ -132,6 +137,28 @@ RSpec.describe "activeimpact review" do
     expect(missing_base.last.exitstatus).to eq(4)
     expect(failure).to include("complete" => false, "result" => "analysis_failure")
     expect(failure.dig("findings", 0, "code")).to eq("analysis_failure")
+  end
+
+  it "marks a review stale when relevant source changes during analysis" do
+    source = write("lib/item.rb", "class Item; end\n")
+    base = commit
+    write("lib/item.rb", "class Item; def run; true; end; end\n")
+    captures = 0
+    allow_any_instance_of(ActiveImpact::Verification::WorktreeFingerprint).to receive(:capture).and_wrap_original do |original|
+      captures += 1
+      File.write(source, "class Item; def run; false; end; end\n") if captures == 2
+      original.call
+    end
+    output = StringIO.new
+    allow($stdout).to receive(:puts) { |value| output.puts(value) }
+    result = nil
+    Dir.chdir(@root) { result = ActiveImpact::CLI.new.run(["review", "--base", base, "--json"]) }
+
+    report = JSON.parse(output.string)
+    expect(result).to eq(2)
+    expect(report).to include("complete" => false, "result" => "review_required")
+    expect(report.dig("worktree", "status")).to eq("stale")
+    expect(report.fetch("findings").map { |finding| finding.fetch("code") }).to include("analysis_incomplete")
   end
 
   it "keeps invalid policy input out of the failure report" do

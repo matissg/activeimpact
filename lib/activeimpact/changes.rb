@@ -33,7 +33,23 @@ module ActiveImpact
     end
 
     def head
-      @head ||= git("rev-parse", "HEAD").strip
+      @head ||= current_head
+    end
+
+    def current_head
+      git("rev-parse", "HEAD").strip
+    end
+
+    def input_paths
+      prefix = git("rev-parse", "--show-prefix").chomp
+      {baseline: project_paths(git("ls-tree", "-r", "--name-only", "-z", "--full-tree", base), prefix),
+       tracked: project_paths(git("ls-files", "--full-name", "-z"), prefix),
+       untracked: project_paths(git("ls-files", "--full-name", "--others", "--exclude-standard", "-z"), prefix)}
+    end
+
+    def state_scope
+      common = git("rev-parse", "--git-common-dir").chomp
+      {project: File.expand_path(common, root), worktree: git("rev-parse", "--absolute-git-dir").chomp}
     end
 
     def baseline_policy(path, max_bytes:)
@@ -99,6 +115,13 @@ module ActiveImpact
 
     def ruby_source?(path)
       path.start_with?("app/", "lib/") && path.end_with?(".rb")
+    end
+
+    def project_paths(output, prefix)
+      output.split("\0").filter_map do |path|
+        next unless prefix.empty? || path.start_with?(prefix)
+        prefix.empty? ? path : path.delete_prefix(prefix)
+      end
     end
 
     # Read the baseline in one process. Only object IDs cross the line-oriented protocol.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "yaml"
+require "digest"
 require_relative "project_files"
 
 module ActiveImpact
@@ -11,12 +12,14 @@ module ActiveImpact
     MAX_LIMIT = 1_000
     LIMIT_FIELDS = {"method" => :method_limit, "type" => :type_limit}.freeze
 
-    attr_reader :limits, :uncertain_references
+    attr_reader :limits, :uncertain_references, :path, :source_digest, :source_present
 
     def initialize(changes, path: nil, trusted: false)
-      path, explicit = policy_path(path)
-      source = trusted ? changes.baseline_policy(path, max_bytes: MAX_BYTES) : working_file(changes.root, path)
+      @path, explicit = policy_path(path)
+      source = trusted ? changes.baseline_policy(@path, max_bytes: MAX_BYTES) : working_file(changes.root, @path)
       raise ArgumentError, "Selected policy file is missing" if explicit && !source
+      @source_present = !source.nil?
+      @source_digest = Digest::SHA256.hexdigest(source || "default ActiveImpact policy v1")
       @limits, @uncertain_references = parse(source)
     end
 

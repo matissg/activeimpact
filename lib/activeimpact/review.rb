@@ -3,6 +3,7 @@
 require_relative "audit"
 require_relative "size_check"
 require_relative "verification/spec_plan"
+require_relative "verification/worktree_fingerprint"
 
 module ActiveImpact
   class Review
@@ -25,6 +26,8 @@ module ActiveImpact
       {schema_version: 1, command: "review", base: changes&.base, head: head(changes), complete: false,
        result: "analysis_failure", exit_code: EXIT_CODES.fetch("analysis_failure"), policy: nil,
        comparison: {available: false, reason: "analysis_failure"},
+       worktree: {schema_version: Verification::WorktreeFingerprint::SCHEMA_VERSION,
+                  status: "unknown", complete: false, identity_digest: nil},
        verification: {executed: false, selected_targets: nil, eligible_spec_count: nil},
        finding_summary: summarize([finding]), findings: [finding]}
     end
@@ -41,8 +44,9 @@ module ActiveImpact
        by_severity: counts}
     end
 
-    def initialize(changes, policy:, limits:, policy_source:)
+    def initialize(changes, policy:, limits:, policy_source:, fingerprint:, starting_observation:)
       @changes, @policy, @limits, @policy_source = changes, policy, limits, policy_source
+      @fingerprint, @starting_observation = fingerprint, starting_observation
       @index = Audit::Index.new(changes.root, definition_paths: size_paths)
       @impact = Audit.impact(changes, index: @index)
       @size_check = SizeCheck.new(changes, **limits, current_definitions: @index.definitions)
@@ -51,35 +55,31 @@ module ActiveImpact
     end
 
     def to_h
-      findings = all_findings
-      complete = @impact[:complete]
-      result = result_for(findings, complete)
-      report(findings, complete, result)
+      worktree = @fingerprint.evidence_since(@starting_observation)
+      findings = all_findings(incomplete: !@impact[:complete] || worktree[:status] != "current")
+      complete = @impact[:complete] && worktree[:status] == "current"
+      report(findings, complete, result_for(findings, complete, worktree[:status]), worktree)
     end
 
     private
 
-    def report(findings, complete, result)
-      {schema_version: 1, command: "review", base: @changes.base, head: @changes.head,
+    def report(findings, complete, result, worktree)
+      {schema_version: 1, command: "review", base: @changes.base, head: worktree[:head],
        complete: complete, result: result, exit_code: EXIT_CODES.fetch(result),
+       worktree: worktree,
        policy: policy_details,
-       comparison: {available: true, basis: "changed_definition_sizes", base: @changes.base, head: @changes.head},
-       verification: verification_details,
+       comparison: {available: true, basis: "changed_definition_sizes", base: @changes.base, head: worktree[:head]},
+       verification: {executed: false, selected_targets: @plan.targets.size, eligible_spec_count: @plan.eligible_spec_count},
        finding_summary: self.class.summarize(findings), findings: findings}
     end
 
     def policy_details
-      {source: @policy_source, method_limit: @limits.fetch(:method_limit), type_limit: @limits.fetch(:type_limit),
-       uncertain_references: @policy.uncertain_references}
+      @limits.merge(source: @policy_source, uncertain_references: @policy.uncertain_references)
     end
 
-    def verification_details
-      {executed: false, selected_targets: @plan.targets.size, eligible_spec_count: @plan.eligible_spec_count}
-    end
-
-    def all_findings
+    def all_findings(incomplete: !@impact[:complete])
       findings = size_findings + duplicate_findings + dynamic_findings + warning_findings + unmapped_findings
-      findings << finding("analysis_incomplete", "advisory") if !@impact[:complete] && findings.none? { |row| row[:code] == "analysis_incomplete" }
+      findings << finding("analysis_incomplete", "advisory") if incomplete && findings.none? { |row| row[:code] == "analysis_incomplete" }
       findings.uniq { |row| [row[:code], row[:location]] }.sort_by { |row| sort_key(row) }
     end
 
@@ -169,7 +169,8 @@ module ActiveImpact
       [SEVERITY_ORDER.fetch(row[:severity]), location[:path].to_s, location[:line] || 0, row[:code]]
     end
 
-    def result_for(findings, complete)
+    def result_for(findings, complete, worktree_status)
+      return "review_required" unless worktree_status == "current"
       return "policy_failure" if findings.any? { |row| row[:code] == "size_growth" }
       return "review_required" if !complete || findings.any? { |row| row[:severity] == "advisory" }
       "clean"

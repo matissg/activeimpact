@@ -73,7 +73,7 @@ module ActiveImpact
       options = parse(command, args)
       require_relative "changes"
       changes = Changes.new(base: options[:base])
-      check_size(command, changes, options)
+      evidence = check_size(command, changes, options)
       return if command == "check-size"
       load_plan_support(options)
       impact = options[:impact] ? Audit.impact(changes) : {}
@@ -82,7 +82,13 @@ module ActiveImpact
       scope = Verification::Scope.new(root: changes.root, paths: changes.paths,
         previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
       print_plan(changes, plan, options, impact, scope)
-      Verification.new(changes, plan, **options[:hooks]).run if command == "verify"
+      if command == "verify"
+        run_verification(changes, plan, options, evidence)
+      end
+    end
+
+    def run_verification(changes, plan, options, evidence)
+      Verification.new(changes, plan, **options[:hooks], impact: options[:impact], fingerprint_policy: evidence).run
     end
 
     def check_size(command, changes, options)
@@ -94,6 +100,9 @@ module ActiveImpact
       violations = SizeCheck.new(changes, **limits).violations
       raise ArgumentError, violations.join("\n") if violations.any?
       puts "Ruby size check passed against #{changes.base}"
+      {path: policy.path, present: policy.source_present, source_digest: policy.source_digest,
+       source: options[:trusted_policy] ? "trusted_base" : "worktree", limits: limits,
+       uncertain_references: policy.uncertain_references}
     end
 
     def load_plan_support(options)

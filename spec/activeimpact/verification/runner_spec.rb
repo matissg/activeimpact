@@ -352,4 +352,31 @@ RSpec.describe "Project verification" do
     expect(verify("--quality", "bin/quality").last.exitstatus).to eq(7)
     expect(steps).to eq(["failed"])
   end
+
+  it "records separate start and finish observations outside the project when verification inputs move" do
+    source = write("lib/account.rb", "class Account; end\n")
+    write("spec/models/account_spec.rb")
+    commit
+    write("lib/account.rb", "class Account; def run; true; end; end\n")
+    executable("bin/quality", "printf '%s\\n' 'class Account; def run; false; end; end' > lib/account.rb")
+    changes = ActiveImpact::Changes.new(root: @root)
+    fingerprint = ActiveImpact::Verification::WorktreeFingerprint.new(changes, targets: [], options: {},
+      policy: {present: false, source_digest: "default"})
+    state = ActiveImpact::Verification::StateStore.new(fingerprint.project_id, fingerprint.worktree_id, root: @root)
+
+    output, error, status = verify("--quality", "bin/quality")
+
+    expect(status).to be_success, output + error
+    evidence = JSON.parse(File.read(state.path))
+    expect(File.expand_path(state.path)).not_to start_with("#{@root}/")
+    expect(evidence.fetch("status")).to eq("stale")
+    expect(evidence.fetch("start").fetch("identity_digest")).not_to eq(evidence.fetch("finish").fetch("identity_digest"))
+    expect(evidence.fetch("start").fetch("complete")).to be(true)
+    expect(evidence.fetch("finish").fetch("complete")).to be(true)
+    expect(File.read(state.path)).not_to include(@root)
+    expect(File.read(state.path)).not_to include("class Account")
+  ensure
+    FileUtils.rm_rf(File.dirname(state.path)) if state&.path
+    File.write(source, "class Account; end\n") if source && File.exist?(source)
+  end
 end

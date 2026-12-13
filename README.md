@@ -118,6 +118,29 @@ the selected specs. Existing oversized definitions are informational until they
 grow. Possible duplicates, dynamic references and changed sources without a
 mapped spec remain advisory.
 
+### Working-tree identity
+
+The review report's `worktree` object carries a versioned identity. Its
+`content_digest` is portable across checkout paths, `inputs_digest` binds that
+content to relative paths, deletions and executable bits, and `context_digest`
+binds the base, HEAD, analyzer version, selected specs, verification options,
+policy and hooks.
+Project-local RSpec options, including an ignored `.rspec-local`, are inputs.
+Files are hashed in 64 KiB chunks; the digest retains path and hash metadata,
+not source contents.
+`start_identity_digest` and `observed_identity_digest` identify the two review
+observations. `status` is `current` only when both observations are complete and
+match; changed inputs are `stale`, and incomplete discovery is `unknown`.
+
+`verify` stores its start and finish observations outside the analyzed tree under
+`$TMPDIR/activeimpact/verification/`, separated by hashed repository and
+worktree identifiers. The state records freshness only; it does not certify
+that a hook or test passed. Inputs that change and return to their prior bytes
+entirely between observations cannot be detected. Symlinked inputs are not
+followed and make the identity unknown. Digests do not contain source bytes or
+grant trust by themselves. User-global RSpec options and `SPEC_OPTS` are part of
+the execution environment and are outside this worktree identity.
+
 ## Workflow for coding agents
 
 Capture a complete architecture baseline before edits, including work already
@@ -494,10 +517,11 @@ the Rails project has views.
 evidence. `ActiveImpact::Architecture` builds comparable architecture views
 from that evidence. `ActiveImpact::Commands` owns CLI parsing and output for
 audit, inspect and snapshot. `ActiveImpact::Verification` owns spec inventory,
-selection, scope and the runner. `ActiveImpact::Presentation` formats plans and
-saved reports. Shared `Definitions`, `Changes` and `SizeCheck` stay at the gem
-root. `PlanFormatter` is shared by plan, impact and verify, so it lives under
-Presentation rather than any one command.
+selection, scope, worktree identity, state storage and the runner.
+`ActiveImpact::Presentation` formats plans and saved reports. Shared
+`Definitions`, `Changes` and `SizeCheck` stay at the gem root. `PlanFormatter`
+is shared by plan, impact and verify, so it lives under Presentation rather than
+any one command.
 
 Ruby callers can use `ActiveImpact::Audit.new(root).inspect_file(path)`.
 `require "activeimpact/verification"` loads the executable runner class
