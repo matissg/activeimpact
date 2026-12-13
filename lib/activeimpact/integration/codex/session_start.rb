@@ -2,15 +2,17 @@
 
 require "digest"
 require "json"
-require "open3"
 require "tmpdir"
 require_relative "../../changes"
 require_relative "../../policy"
 require_relative "../../verification"
+require_relative "hook_input"
+require_relative "hook_output"
+require_relative "project_root"
 require_relative "session_state"
 
 module ActiveImpact
-  module Integrations
+  module Integration
     module Codex
       class SessionStart
         ENABLE_ENV = "ACTIVEIMPACT_CODEX_SESSION_HOOKS"
@@ -18,10 +20,9 @@ module ActiveImpact
         PERMISSION_MODES = %w[default acceptEdits plan dontAsk bypassPermissions].freeze
         FRESH_SOURCES = %w[startup clear fork].freeze
         RECOVERY_SOURCES = %w[resume compact].freeze
-        MAX_INPUT_BYTES = 65_536
         MAX_CONTEXT_BYTES = 4_096
         private_constant :ENABLE_ENV, :SOURCES, :PERMISSION_MODES, :FRESH_SOURCES, :RECOVERY_SOURCES,
-          :MAX_INPUT_BYTES, :MAX_CONTEXT_BYTES
+          :MAX_CONTEXT_BYTES
 
         def initialize(input: $stdin, output: $stdout, env: ENV, temp_root: Dir.tmpdir)
           @input, @output, @env, @temp_root = input, output, env, temp_root
@@ -29,10 +30,10 @@ module ActiveImpact
 
         def run
           return 0 unless enabled?
-          payload = read_payload
+          payload = HookInput.parse(@input)
           return 0 unless supported_payload?(payload)
           return 0 if payload["permission_mode"] == "plan"
-          root = project_root(payload.fetch("cwd"))
+          root = ProjectRoot.resolve(payload.fetch("cwd"))
           return fallback("ActiveImpact session context is available only inside a Git worktree.") unless root
           capture_scope(root, payload)
         rescue ArgumentError, SystemCallError, JSON::GeneratorError
@@ -45,25 +46,11 @@ module ActiveImpact
           @env[ENABLE_ENV] == "1"
         end
 
-        def read_payload
-          input = @input.read(MAX_INPUT_BYTES + 1)
-          return unless input.is_a?(String) && input.bytesize <= MAX_INPUT_BYTES
-          JSON.parse(input, max_nesting: 12)
-        rescue JSON::ParserError, EncodingError
-          nil
-        end
-
         def supported_payload?(payload)
           payload.is_a?(Hash) && payload["hook_event_name"] == "SessionStart" && SOURCES.include?(payload["source"]) &&
             PERMISSION_MODES.include?(payload["permission_mode"]) &&
-            payload["session_id"].is_a?(String) && payload["session_id"].bytesize.between?(1, 256) &&
+            HookInput.identifier?(payload["session_id"]) &&
             payload["cwd"].is_a?(String) && payload["cwd"].valid_encoding?
-        end
-
-        def project_root(cwd)
-          directory = File.realpath(cwd)
-          root, _error, status = Open3.capture3("git", "-C", directory, "rev-parse", "--show-toplevel")
-          File.realpath(root.strip) if status.success? && !root.empty?
         end
 
         def capture_scope(root, payload)
@@ -122,7 +109,7 @@ module ActiveImpact
           return 0 if actions.empty?
           context = "ActiveImpact pending actions from the original session baseline:\n#{JSON.generate(actions)}"
           return fallback("ActiveImpact pending actions exceed the session context limit.") if context.bytesize > MAX_CONTEXT_BYTES
-          write_output(hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: context})
+          HookOutput.write(@output, {hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: context}})
         end
 
         def fallback_state(status)
@@ -133,14 +120,7 @@ module ActiveImpact
         end
 
         def fallback(message)
-          write_output(systemMessage: message)
-        end
-
-        def write_output(value)
-          @output.write(JSON.generate(value))
-          @output.write("\n")
-          @output.flush
-          0
+          HookOutput.write(@output, {systemMessage: message})
         end
       end
     end

@@ -6,8 +6,11 @@ require "open3"
 require "rbconfig"
 require "stringio"
 require "tmpdir"
+require_relative "../../../support/repository"
 
 RSpec.describe "ActiveImpact Codex example packaging" do
+  include_context "a local project"
+
   it "ships the documented adapter and hook configuration in the gem" do
     root = File.expand_path("../../../../", __dir__)
     specification = Dir.chdir(root) { Gem::Specification.load(File.join(root, "activeimpact.gemspec")) }
@@ -20,7 +23,9 @@ RSpec.describe "ActiveImpact Codex example packaging" do
       packaged = Gem::Package.new(path).spec.files
 
       expect(packaged).to include("examples/codex/README.md", "examples/codex/v1/hooks.json",
-        "examples/codex/v1/session_start.rb")
+        "examples/codex/v1/session_start.rb", "examples/codex/v1/task_start.rb", "examples/codex/v1/stop.rb",
+        "examples/codex/v1/interrupt.rb", "lib/activeimpact/integration/codex/task_start.rb",
+        "lib/activeimpact/integration/codex/interrupt.rb", "lib/activeimpact/integration/codex/stop.rb")
     ensure
       $stdout = previous
     end
@@ -36,6 +41,26 @@ RSpec.describe "ActiveImpact Codex example packaging" do
       expect([output, error, status.success?]).to eq([
         "{\"systemMessage\":\"ActiveImpact is unavailable; session context was not loaded.\"}\n", "", true
       ])
+    end
+  end
+
+  it "keeps task and Stop hooks quiet with fixed fallbacks when the gem is unavailable" do
+    task_start = File.expand_path("../../../../examples/codex/v1/task_start.rb", __dir__)
+    stop = File.expand_path("../../../../examples/codex/v1/stop.rb", __dir__)
+    interrupt = File.expand_path("../../../../examples/codex/v1/interrupt.rb", __dir__)
+    env = {"ACTIVEIMPACT_CODEX_STOP_HOOKS" => "1", "ACTIVEIMPACT_CODEX_STOP_SCOPE" => "implementation",
+           "ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION" => "1", "RUBYOPT" => nil, "BUNDLE_GEMFILE" => nil}
+
+    [
+      [task_start, {hook_event_name: "UserPromptSubmit", permission_mode: "acceptEdits"},
+        "{\"systemMessage\":\"ActiveImpact is unavailable; this implementation turn has no verified scope.\"}\n"],
+      [stop, {hook_event_name: "Stop", permission_mode: "acceptEdits"},
+        "{\"systemMessage\":\"ActiveImpact is unavailable; no continuation was requested.\"}\n"],
+      [interrupt, {hook_event_name: "Interrupt", permission_mode: "acceptEdits"}, ""]
+    ].each do |script, payload, expected|
+      output, error, status = Open3.capture3(env, RbConfig.ruby, "--disable-gems", script,
+        chdir: @root, stdin_data: JSON.generate(payload))
+      expect([output, error, status.success?]).to eq([expected, "", true])
     end
   end
 

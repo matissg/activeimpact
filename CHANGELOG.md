@@ -6,6 +6,7 @@
 - Require explicit trusted host evidence for broader full-suite coverage and preserve unmapped-source review requirements.
 - Format deterministic, bounded corrective actions from review findings and required verification evidence.
 - Add an opt-in, versioned Codex SessionStart adapter with private baseline recovery.
+- Add one bounded, verified Codex continuation with durable cancellation and human handoff.
 
 ## 0.1.0.alpha.4
 

@@ -11,7 +11,7 @@ module ActiveImpact
     EXIT_CODES = {"clean" => 0, "review_required" => 2, "policy_failure" => 3, "analysis_failure" => 4}.freeze
     SEVERITIES = %w[error advisory info].freeze
     ACTIONS = {
-      size_growth: "Reduce the changed definition to its limit or review the policy with a trusted maintainer.",
+      size_growth: "Reduce the changed definition to its configured limit before continuing.",
       existing_size_debt: "Keep the existing definition from growing while reducing it when practical.",
       duplicate_method_body: "Review the similar method bodies for genuinely shared behavior.",
       dynamic_reference: "Manually check callers that static analysis cannot resolve.",

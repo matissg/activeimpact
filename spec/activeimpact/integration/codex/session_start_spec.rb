@@ -5,10 +5,10 @@ require "stringio"
 require "time"
 require "tmpdir"
 require "activeimpact/presentation/corrective_feedback"
-require "activeimpact/integrations/codex/session_start"
+require "activeimpact/integration/codex/session_start"
 require_relative "../../../support/repository"
 
-RSpec.describe ActiveImpact::Integrations::Codex::SessionStart do
+RSpec.describe ActiveImpact::Integration::Codex::SessionStart do
   include_context "a Git project"
 
   before { @state_root = Dir.mktmpdir("activeimpact-codex-") }

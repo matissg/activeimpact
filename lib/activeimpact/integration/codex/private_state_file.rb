@@ -4,69 +4,69 @@ require "digest"
 require "fileutils"
 require "json"
 require "tempfile"
-require "time"
 require "tmpdir"
 require_relative "../../project_files"
-require_relative "session_state_rules"
 
 module ActiveImpact
-  module Integrations
+  module Integration
     module Codex
-      class SessionState
+      class PrivateStateFile
         MAX_BYTES = 16_384
-        Result = Data.define(:status, :state)
+        ReadResult = Data.define(:status, :state)
 
         class UniqueHash < Hash
           def []=(key, value)
-            raise ArgumentError, "Session state has a duplicate JSON key" if key?(key)
+            raise ArgumentError, "Local state has a duplicate JSON key" if key?(key)
             super
           end
         end
 
         attr_reader :path
 
-        def initialize(root:, project_id:, worktree_id:, session_id:, temp_root: Dir.tmpdir, clock: -> { Time.now.utc })
-          @root, @temp_root, @clock = File.realpath(root), File.realpath(temp_root), clock
-          @session_digest = Digest::SHA256.hexdigest(session_id)
-          return unless valid_ids?(project_id, worktree_id)
-          @directory = File.join(@temp_root, "activeimpact", "codex", "v1", project_id, worktree_id)
-          @path = File.join(@directory, "#{@session_digest}.json")
+        def initialize(root:, project_id:, worktree_id:, scope_id:, temp_root: Dir.tmpdir, namespace: :session)
+          @root, @temp_root = File.realpath(root), File.realpath(temp_root)
+          return unless valid_scope?(project_id, worktree_id, namespace)
+          @directory = state_directory(project_id, worktree_id, namespace)
+          @path = File.join(@directory, "#{Digest::SHA256.hexdigest(scope_id)}.json")
           @directory = nil if inside_project?(@directory)
         rescue SystemCallError
           @directory = @path = nil
         end
 
-        def create(base:, identity_digest:, policy_digest:)
-          return :unavailable unless valid_baseline?(base, identity_digest, policy_digest) && ensure_directory
-          now = @clock.call.utc
-          state = {schema_version: 1, session_id_digest: @session_digest, base: base,
-                   start_identity_digest: identity_digest, policy_digest: policy_digest,
-                   created_at: now.iso8601(6), expires_at: SessionStateRules.expires_at(now).iso8601(6), pending_actions: []}
+        def read
+          return ReadResult.new(:unavailable, nil) unless safe_directory?
+          state = JSON.parse(read_file, object_class: UniqueHash, max_nesting: 12)
+          ReadResult.new(:ready, state)
+        rescue Errno::ENOENT
+          ReadResult.new(:missing, nil)
+        rescue ArgumentError, EncodingError, JSON::ParserError, SystemCallError
+          ReadResult.new(:corrupt, nil)
+        end
+
+        def create(state)
+          return :unavailable unless ensure_directory
           atomic_create(JSON.generate(state))
         rescue JSON::GeneratorError, SystemCallError
           :unavailable
         end
 
-        def read
-          return Result.new(:unavailable, nil) unless safe_directory?
-          state = JSON.parse(read_file, object_class: UniqueHash, max_nesting: 12)
-          return Result.new(:corrupt, nil) unless SessionStateRules.valid?(state, @session_digest, @clock.call.utc)
-          return expired(state) if Time.iso8601(state.fetch("expires_at")) <= @clock.call.utc
-          Result.new(:ready, state)
-        rescue Errno::ENOENT
-          Result.new(:missing, nil)
-        rescue ArgumentError, EncodingError, JSON::ParserError, SystemCallError
-          Result.new(:corrupt, nil)
+        def remove
+          File.unlink(@path)
+          true
+        rescue SystemCallError
+          false
         end
 
         private
 
-        def valid_ids?(project_id, worktree_id)
-          [project_id, worktree_id].all? { |id| SessionStateRules.digest?(id) }
+        def valid_scope?(project_id, worktree_id, namespace)
+          [project_id, worktree_id].all? { |id| id.is_a?(String) && id.match?(/\A[0-9a-f]{64}\z/) } &&
+            %i[session task].include?(namespace)
         end
 
-        def valid_baseline?(base, identity, policy)
-          SessionStateRules.revision?(base) && [identity, policy].all? { |value| SessionStateRules.digest?(value) }
+        def state_directory(project_id, worktree_id, namespace)
+          path = File.join(@temp_root, "activeimpact", "codex", "v1", project_id, worktree_id)
+          (namespace == :task) ? File.join(path, "tasks") : path
         end
 
         def safe_directory?
@@ -138,13 +138,6 @@ module ActiveImpact
             left.size == right.size && left.mtime == right.mtime && left.ctime == right.ctime
         end
 
-        def expired(state)
-          File.unlink(@path)
-          Result.new(:expired, state)
-        rescue SystemCallError
-          Result.new(:unavailable, nil)
-        end
-
         def unlink_inode(inode)
           File.unlink(@path) if inode && File.lstat(@path).ino == inode
         rescue SystemCallError
@@ -155,10 +148,10 @@ module ActiveImpact
           path == @root || path.start_with?("#{@root}/")
         end
 
-        private_constant :MAX_BYTES, :Result, :UniqueHash
+        private_constant :MAX_BYTES, :ReadResult, :UniqueHash
       end
 
-      private_constant :SessionState
+      private_constant :PrivateStateFile
     end
   end
 end

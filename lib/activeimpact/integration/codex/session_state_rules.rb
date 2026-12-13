@@ -6,7 +6,7 @@ require_relative "../../review"
 require_relative "../../corrective_feedback_rules"
 
 module ActiveImpact
-  module Integrations
+  module Integration
     module Codex
       module SessionStateRules
         FIELDS = %w[base created_at expires_at pending_actions policy_digest schema_version session_id_digest start_identity_digest].freeze

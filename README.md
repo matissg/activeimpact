@@ -127,11 +127,14 @@ safety bound, not an estimate of billed tokens. Ruby integrations can pass a
 current O2 verification assessment to `Presentation::Review`; a stale receipt
 then requests only the verification required by the current recommendation.
 
-An opt-in Codex SessionStart adapter is available under
+Opt-in Codex SessionStart and one-correction adapters are available under
 [`examples/codex`](examples/codex/README.md). It stores a private, versioned
 session baseline and recovers bounded pending actions after resume or compaction.
-Install it only in a trusted project's `.codex/hooks.json`; the example merges
-one project handler and does not change user-global Codex configuration.
+The Stop adapter scopes one continuation to a verified implementation turn and
+requires current local review and receipt evidence. An Interrupt hook records
+cancellation so Stop stays quiet after the user interrupts the task. Install the
+adapters only in a trusted project and preserve the project's other hooks; they
+do not change user-global Codex configuration.
 
 ### Working-tree identity
 

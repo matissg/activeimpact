@@ -1,9 +1,24 @@
 module ActiveImpact
   VERSION: String
 
-  module Integrations
+  module Integration
     module Codex
       class SessionStart
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class TaskStart
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class Stop
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class Interrupt
         def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
         def run: () -> Integer
       end
