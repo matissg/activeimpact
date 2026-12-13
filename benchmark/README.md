@@ -38,3 +38,6 @@ manual review and the full suite exposes its failure. The nested constant and
 deleted-class cases exercise reverse dependency selection. These measurements
 describe only this small public corpus; they do not establish general recall or
 authorize automatic enforcement by themselves.
+
+See [the paired workflow evaluation protocol](evaluation/README.md) for the
+opt-in, offline O4.2 summarizer and synthetic-only study fixture.
