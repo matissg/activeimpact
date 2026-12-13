@@ -2,6 +2,7 @@
 
 require "bundler"
 require "json"
+require "activeimpact/changes"
 require "activeimpact/verification/scope"
 require_relative "../../support/repository"
 

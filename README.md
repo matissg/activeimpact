@@ -184,7 +184,7 @@ relationship, including records omitted from the summary.
 | `impact` | Extend the plan with transitive callers and their direct spec matches. Add `--json` for affected paths, reference locations and warnings. |
 | `snapshot` | Show a bounded architecture overview, optionally compare it and save one complete baseline JSON file. |
 | `check-size` | Check changed Ruby files under `app/` and `lib/`. New bodies allow 15 lines per method and 150 per class or module. Supports repository policy and trusted base policy. |
-| `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection and the same policy options as `check-size`. |
+| `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection and the same policy options as `check-size`. Add `--receipt PATH` to save a versioned execution record. |
 
 `impact` builds one current project index per invocation. It reads previous
 versions of changed Ruby files in a single Git batch to find callers of renamed
@@ -301,9 +301,31 @@ it sets `COVERAGE_ONLY` to a recursive absolute glob for the corresponding
 `app/` directory. Otherwise it scopes the glob to the entire `app/` directory
 if present.
 
+### Verification receipts
+
+Pass `--receipt PATH` to write a JSON record after verification. The destination
+must be a new file in an existing directory outside the analyzed project. It is
+published atomically with owner-only permissions; an existing destination is
+never replaced. The record contains versioned worktree digests, the selected
+target digest and count, the scope recommendation, the size result, hook and
+RSpec process statuses, and the overall result. It contains no target paths,
+absolute paths, command output or environment values. Example counts remain
+`null` because ActiveImpact does not infer them from RSpec text output.
+
+Each hook and RSpec status is `passed`, `failed`, `interrupted` or `skipped`.
+The overall result is `passed`, `failed`, `interrupted`, `stale`, `unknown` or
+`skipped`. A failed quality or preparation hook prevents RSpec. An empty plan
+records RSpec as skipped. If the selected inputs change during execution, the
+receipt is stale and verify exits unsuccessfully.
+
+```sh
+bundle exec activeimpact verify --impact --receipt /tmp/activeimpact-verify.json
+```
+
 CLI success returns exit status `0`; invalid input and analysis errors return
 `1`. `verify` propagates a failing hook or RSpec process status. Recommendations
-do not change the exit status or run the full suite. Quality scripts,
+do not change the exit status or run the full suite. A stale selected worktree
+returns `1`. Quality scripts,
 system-spec preparation and coverage tooling are supplied by the host project.
 
 ## Architecture over time

@@ -30,10 +30,10 @@ module ActiveImpact
       in ["snapshot", *options] then snapshot(options)
       in ["inspect", *options] then run_inspect(options)
       in ["review", *options] then return run_review(options)
-      in ["check-size" | "plan" | "impact" | "verify" => command, *options] then changed(command, options)
+      in ["verify" | "check-size" | "plan" | "impact" => command, *options] then result = changed(command, options)
       else raise ArgumentError, USAGE
       end
-      0
+      result || 0
     rescue ArgumentError, OptionParser::ParseError, SystemCallError => error
       warn error.message
       1
@@ -75,20 +75,22 @@ module ActiveImpact
       changes = Changes.new(base: options[:base])
       evidence = check_size(command, changes, options)
       return if command == "check-size"
+      raise ArgumentError, evidence[:error] if evidence&.dig(:status) == "failed" && !options[:receipt]
       load_plan_support(options)
       impact = options[:impact] ? Audit.impact(changes) : {}
       plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths, affected: impact.fetch(:affected, []),
         predecessors: impact.fetch(:predecessors, {}))
       scope = Verification::Scope.new(root: changes.root, paths: changes.paths,
         previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
-      print_plan(changes, plan, options, impact, scope)
-      if command == "verify"
-        run_verification(changes, plan, options, evidence)
-      end
+      print_plan(changes, plan, options, impact, scope) unless evidence&.dig(:status) == "failed"
+      run_verification(changes, plan, options, evidence, scope) if command == "verify"
     end
 
-    def run_verification(changes, plan, options, evidence)
-      Verification.new(changes, plan, **options[:hooks], impact: options[:impact], fingerprint_policy: evidence).run
+    def run_verification(changes, plan, options, evidence, scope)
+      Verification.new(changes, plan, **options[:hooks], impact: options[:impact],
+        fingerprint_policy: evidence.except(:error), size_outcome: evidence,
+        recommendation: plan.recommendation(scope.to_h),
+        receipt: options[:receipt] && Verification::Receipt.new(options[:receipt], root: changes.root)).run
     end
 
     def check_size(command, changes, options)
@@ -98,11 +100,15 @@ module ActiveImpact
       policy = Policy.new(changes, path: options[:policy], trusted: options[:trusted_policy])
       limits = policy.effective_limits(options[:limits], trusted: options[:trusted_policy])
       violations = SizeCheck.new(changes, **limits).violations
-      raise ArgumentError, violations.join("\n") if violations.any?
+      result = {path: policy.path, present: policy.source_present, source_digest: policy.source_digest,
+                source: options[:trusted_policy] ? "trusted_base" : "worktree", limits: limits,
+                uncertain_references: policy.uncertain_references}
+      if violations.any?
+        return result.merge(status: "failed", error: violations.join("\n")) if command == "verify" && options[:receipt]
+        raise ArgumentError, violations.join("\n")
+      end
       puts "Ruby size check passed against #{changes.base}"
-      {path: policy.path, present: policy.source_present, source_digest: policy.source_digest,
-       source: options[:trusted_policy] ? "trusted_base" : "worktree", limits: limits,
-       uncertain_references: policy.uncertain_references}
+      result.merge(status: "passed")
     end
 
     def load_plan_support(options)
@@ -119,6 +125,7 @@ module ActiveImpact
         opts.on("--base REF", "Compare with the merge base of REF and HEAD") { |ref| options[:base] = ref }
         size_options(opts, options[:limits], options) if %w[check-size verify].include?(command)
         hook_options(opts, options[:hooks]) if command == "verify"
+        opts.on("--receipt PATH", "Write verification results to a new local JSON file") { |path| options[:receipt] = path } if command == "verify"
         opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if command == "verify"
         opts.on("--explain", "Explain selection reasons and one caller path") { options[:explain] = true } if %w[impact verify].include?(command)
         output_options(opts, options, command) if %w[plan impact verify].include?(command)

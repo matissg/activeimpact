@@ -77,9 +77,8 @@ module ActiveImpact
 
     def input_record(path, tracked)
       file = File.join(@changes.root, path)
-      return [path, :unknown, nil] if ProjectFiles.symlink?(@changes.root, path)
+      return [path, (path.start_with?("spec/") ? :symlink : :unknown), nil] if ProjectFiles.symlink?(@changes.root, path)
       stat = File.lstat(file)
-      return [path, :unknown, nil] unless stat.file?
       return [path, :unknown, nil] unless ProjectFiles.file?(@changes.root, path)
       content, executable_bits = file_digest(file, stat)
       content ? [path, :file, content, executable_bits] : [path, :unknown, nil]
