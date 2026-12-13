@@ -1,6 +1,15 @@
 module ActiveImpact
   VERSION: String
 
+  module Integrations
+    module Codex
+      class SessionStart
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+    end
+  end
+
   class FileStats
     attr_reader path: String
     attr_reader lines: Integer

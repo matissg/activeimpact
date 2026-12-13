@@ -1,0 +1,17 @@
+{
+  "description": "ActiveImpact Codex SessionStart adapter v1. Merge this event into a trusted project's existing hooks.json.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|fork|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ACTIVEIMPACT_CODEX_SESSION_HOOKS=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_session_start_v1.rb\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
