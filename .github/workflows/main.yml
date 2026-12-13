@@ -33,10 +33,16 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - name: Check changed Ruby definitions
+      - name: Check ActiveImpact change evidence
         if: github.event_name == 'pull_request'
         env:
           ACTIVEIMPACT_BASE: ${{ github.event.pull_request.base.sha }}
-        run: bundle exec activeimpact check-size
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli=(bundle exec ruby -Ilib exe/activeimpact)
+          "${cli[@]}" check-size --base "$ACTIVEIMPACT_BASE"
+          "${cli[@]}" impact --base "$ACTIVEIMPACT_BASE" --explain --json --summary \
+            | ruby bin/agent/validate_impact_summary.rb
       - name: Run the default task
         run: bundle exec rake
