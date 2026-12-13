@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.alpha.5 (unreleased)
+
+- Assess verification receipts against current worktree inputs, plan recommendations and size policy.
+- Require explicit trusted host evidence for broader full-suite coverage and preserve unmapped-source review requirements.
+
 ## 0.1.0.alpha.4
 
 - Add a versioned architecture snapshot and side-by-side comparison of source groups, relationships, methods, reachability and discovery quality.

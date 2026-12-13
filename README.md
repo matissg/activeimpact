@@ -185,6 +185,7 @@ relationship, including records omitted from the summary.
 | `snapshot` | Show a bounded architecture overview, optionally compare it and save one complete baseline JSON file. |
 | `check-size` | Check changed Ruby files under `app/` and `lib/`. New bodies allow 15 lines per method and 150 per class or module. Supports repository policy and trusted base policy. |
 | `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection and the same policy options as `check-size`. Add `--receipt PATH` to save a versioned execution record. |
+| `evidence` | Assess an existing receipt against current inputs and the plan recommendation. It does not execute hooks or specs. |
 
 `impact` builds one current project index per invocation. It reads previous
 versions of changed Ruby files in a single Git batch to find callers of renamed
@@ -327,6 +328,48 @@ CLI success returns exit status `0`; invalid input and analysis errors return
 do not change the exit status or run the full suite. A stale selected worktree
 returns `1`. Quality scripts,
 system-spec preparation and coverage tooling are supplied by the host project.
+
+### Assessing verification evidence
+
+Use `evidence` after a change to check whether a saved receipt still covers the
+current revision, inputs, target set, policy and recommendation:
+
+```sh
+bundle exec activeimpact evidence --base main --receipt /tmp/activeimpact-verify.json --json
+```
+
+The command reuses `SpecPlan` and `Verification::Scope`; it preserves all
+recommendation reason codes, including overlapping `shared_setup`, `near_full`
+and `no_targets`. A receipt must be complete, current, passing and match the
+current base, head, worktree inputs, selected target digest, size limits,
+recommendation and verification context. Use the same `--impact`, `--quality`,
+`--prepare`, and `--coverage` options used by `verify` when matching its receipt;
+`evidence` uses hook paths only to compare fingerprints and never executes them.
+Malformed, stale, unrelated, partial or conflicting evidence
+is rejected. Evidence exits `0` when satisfied, `2` when verification or
+manual review remains, and `3` when supplied evidence is rejected. It never
+starts a configured shell command or launches a broader suite.
+
+| Recommendation | Evidence that can satisfy it | When evidence is missing |
+| --- | --- | --- |
+| `selected_targets` | A matching passing local receipt for the exact selected targets, or a complete trusted full-suite result. | Run the selected targets. Unsupported paths remain visible and require review when only selected targets ran. |
+| `full_suite` | A complete full-suite result from an explicitly supplied `Verification::TrustedHostAdapter`. A local `verify` receipt records its selected run but cannot stand in for the broader suite. | Run the full suite through the host integration. |
+| `manual_review` | Test evidence does not replace review when the plan has no targets. | Review the changed paths and choose appropriate checks. |
+
+Unmapped source paths remain visible and require review even when tests pass.
+Unsupported paths are also returned so callers can decide what the test plan
+does not cover. Full-suite evidence is trusted only when its base, head, input
+and content digests, analyzer version and eligible-spec count match the current
+request.
+
+Host integrations implement `Verification::TrustedHostAdapter#evidence_for`
+and return a `Verification::HostEvidence` record. ActiveImpact passes an
+immutable request with the required suite (`"full"`), revisions, input
+digests, analyzer version, eligible spec count and selected-target digest.
+Only an adapter object explicitly passed to the Ruby evidence API is trusted;
+the CLI has no shell or adapter configuration option. A complete host result
+can cover a selected subset, but a failed full run conflicts with a passing
+selected receipt for the same inputs.
 
 ## Architecture over time
 

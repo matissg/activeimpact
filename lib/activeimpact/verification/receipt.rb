@@ -44,6 +44,10 @@ module ActiveImpact
          rspec: steps[:rspec].merge(example_count: nil)}
       end
 
+      def self.target_digest(targets)
+        Digest::SHA256.hexdigest(JSON.generate(targets.sort_by(&:b)))
+      end
+
       private
 
       def identity_evidence(start, finish, freshness)
@@ -57,8 +61,7 @@ module ActiveImpact
       end
 
       def target_evidence(plan)
-        digest = Digest::SHA256.hexdigest(JSON.generate(plan.targets.sort_by(&:b)))
-        {sha256: digest, count: plan.targets.size}
+        {sha256: self.class.target_digest(plan.targets), count: plan.targets.size}
       end
 
       def size_evidence(size)

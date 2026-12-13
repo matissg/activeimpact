@@ -347,7 +347,10 @@ RSpec.describe "Project verification" do
     write("spec/system/test_spec.rb")
     executable("bin/quality", "echo failed >> steps; exit 7")
     source = write("lib/large.rb", "def large\n#{"one\n" * 16}end\n")
-    expect(verify("--quality", "bin/quality").last).not_to be_success
+    output, error, status = verify("--quality", "bin/quality")
+    expect(status).not_to be_success
+    expect(output).not_to include("Recommended next step")
+    expect(error).not_to be_empty
     expect(File).not_to exist(File.join(@root, "steps"))
     File.delete(source)
     expect(verify("--quality", "bin/quality").last.exitstatus).to eq(7)

@@ -7,6 +7,7 @@ module ActiveImpact
     require_relative "verification/worktree_fingerprint"
     require_relative "verification/state_store"
     require_relative "verification/receipt"
+    require_relative "verification/evidence"
 
     def initialize(changes, plan, quality: nil, prepare: nil, coverage: false, impact: false, fingerprint_policy: nil,
       size_outcome: {status: "passed"}, recommendation: {action: "unknown", reason_codes: []}, receipt: nil)

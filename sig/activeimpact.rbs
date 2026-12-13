@@ -37,6 +37,42 @@ module ActiveImpact
     def initialize: (_VerificationProject changes, _SpecTargets plan, ?quality: String?, ?prepare: String?, ?coverage: bool) -> void
     def run: () -> void
 
+    class HostRequest
+      attr_reader base: String
+      attr_reader head: String
+      attr_reader inputs_digest: String
+      attr_reader content_digest: String
+      attr_reader analyzer_version: String
+      attr_reader required_suite: String
+      attr_reader eligible_spec_count: Integer
+      attr_reader target_digest: String
+      attr_reader target_count: Integer
+    end
+
+    class HostEvidence
+      attr_reader suite: String
+      attr_reader status: String
+      attr_reader complete: bool
+      attr_reader base: String
+      attr_reader head: String
+      attr_reader inputs_digest: String
+      attr_reader content_digest: String
+      attr_reader analyzer_version: String
+      attr_reader eligible_spec_count: Integer
+    end
+
+    class TrustedHostAdapter
+      def evidence_for: (HostRequest request) -> HostEvidence
+    end
+
+    class Evidence
+      def initialize: (changes: untyped, plan: SpecPlan, scope: untyped, size: Hash[Symbol, untyped],
+        fingerprint_policy: Hash[Symbol, untyped], ?impact: bool, ?receipt_path: String?,
+        ?trusted_host_adapter: TrustedHostAdapter?, ?hooks: Hash[Symbol, String], ?coverage: bool) -> void
+      def to_h: () -> Hash[Symbol, untyped]
+      def exit_status: (Hash[Symbol, untyped] result) -> Integer
+    end
+
     class SpecPlan
       def initialize: (root: String, paths: Array[String], ?affected: Array[String], ?predecessors: Hash[String, Hash[Symbol, untyped]]) -> void
       attr_reader targets: Array[String]
