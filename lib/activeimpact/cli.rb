@@ -12,6 +12,7 @@ module ActiveImpact
         snapshot [ROOT]   Show and optionally save a compact architecture baseline
         inspect PATH      Explain references around one indexed file
         check-size        Reject new or growing oversized Ruby definitions
+        review            Evaluate changed code and return policy findings
         plan              Show changed files and mapped RSpec targets
         impact            Trace changes to callers and related specs
         verify            Check size and run focused verification
@@ -28,6 +29,7 @@ module ActiveImpact
       in ["audit", *options] then audit(options)
       in ["snapshot", *options] then snapshot(options)
       in ["inspect", *options] then run_inspect(options)
+      in ["review", *options] then return run_review(options)
       in ["check-size" | "plan" | "impact" | "verify" => command, *options] then changed(command, options)
       else raise ArgumentError, USAGE
       end
@@ -52,6 +54,11 @@ module ActiveImpact
     def snapshot(args)
       require_relative "commands/snapshot"
       Commands::Snapshot.new.run(args)
+    end
+
+    def run_review(args)
+      require_relative "commands/review"
+      Commands::Review.new.run(args)
     end
 
     def scan(args)

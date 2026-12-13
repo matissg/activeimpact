@@ -94,6 +94,30 @@ with an error naming `limits` and does not print the file contents.
 `check-size` and `verify` accept `--policy PATH` and `--trusted-policy`.
 The trusted mode is opt-in so existing flag behavior stays compatible.
 
+## Review a change as structured findings
+
+Run the policy review against an explicit base:
+
+```sh
+bundle exec activeimpact review --base origin/main --json
+bundle exec activeimpact review --base origin/main --trusted-policy --json --summary
+```
+
+The report includes the resolved base and HEAD, whether static discovery was
+complete, selected spec counts, the size comparison basis, and deterministically
+ordered findings. `--summary` keeps five finding examples and reports the total,
+omitted count, severity counts and highest severity. It does not change the
+finding summary or result. The command reports suggested spec targets but does
+not execute verification; `verification.executed` is always `false`.
+
+Exit statuses are stable: `0` means no policy finding needs review, `2` means
+advisory or incomplete evidence needs a person, `3` means a changed definition
+grew beyond its allowed size, and `4` means the review could not be completed.
+A clean review only describes this static policy check; run `verify` to execute
+the selected specs. Existing oversized definitions are informational until they
+grow. Possible duplicates, dynamic references and changed sources without a
+mapped spec remain advisory.
+
 ## Workflow for coding agents
 
 Capture a complete architecture baseline before edits, including work already

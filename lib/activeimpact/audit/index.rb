@@ -6,13 +6,15 @@ module ActiveImpact
       SOURCE_DIRECTORIES = %w[app lib config db spec test].freeze
       EXCLUDED = %w[app/assets/ app/javascript/ spec/fixtures/ test/fixtures/].freeze
 
-      attr_reader :root, :files, :references, :warning_details, :duplicates
+      attr_reader :root, :files, :references, :warning_details, :duplicates, :definitions
 
-      def initialize(root)
+      def initialize(root, definition_paths: [])
         @root = File.realpath(root)
         raise ArgumentError, "Expected a project directory" unless File.directory?(@root)
+        @definition_paths = definition_paths.to_h { |path| [path, true] }
         @files = {}
         @references = {}
+        @definitions = {}
         @warning_details = []
         @bodies = Hash.new { |hash, key| hash[key] = [] }
         source_paths.each { |path| index(path) }
@@ -42,9 +44,11 @@ module ActiveImpact
         process_source(path, row, read_source(path))
       rescue ArgumentError => error
         files[path] = row
+        definitions[path] = nil if @definition_paths.key?(path)
         incomplete(row, error.message.delete_prefix("#{path}: "), :parse_failure)
       rescue EncodingError, SystemCallError => error
         files[path] = row
+        definitions[path] = nil if @definition_paths.key?(path)
         incomplete(row, error.message.delete_prefix("#{path}: "), :read_failure)
       end
 
@@ -72,6 +76,7 @@ module ActiveImpact
 
       def ruby(path, source, row)
         facts = RubyFacts.new(source, path)
+        definitions[path] = facts.entries if @definition_paths.key?(path)
         row.merge!(constants: facts.constants, methods: facts.metrics, effects: facts.effects.to_a.sort)
         references[path] = facts.references.uniq
         warning_details.concat(facts.warnings)

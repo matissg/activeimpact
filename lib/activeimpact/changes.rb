@@ -32,6 +32,10 @@ module ActiveImpact
       baseline_sources.except(".rspec")
     end
 
+    def head
+      @head ||= git("rev-parse", "HEAD").strip
+    end
+
     def baseline_policy(path, max_bytes:)
       entry = git("--literal-pathspecs", "ls-tree", "-z", base, "--", path).split("\0").first
       return if entry.nil?

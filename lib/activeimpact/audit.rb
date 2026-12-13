@@ -28,8 +28,8 @@ module ActiveImpact
       Architecture::SourceGroup.test?(path)
     end
 
-    def self.impact(changes)
-      index = Index.new(changes.root)
+    def self.impact(changes, index: nil)
+      index ||= Index.new(changes.root)
       historical = Hash.new { |hash, name| hash[name] = [] }
       changes.previous_sources.each do |path, source|
         RubyFacts.new(source, path).constants.each { |name| historical[name] << path }

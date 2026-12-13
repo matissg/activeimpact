@@ -5,26 +5,39 @@ module ActiveImpact
     METHOD_LIMIT = 15
     TYPE_LIMIT = 150
 
-    def initialize(changes, method_limit: METHOD_LIMIT, type_limit: TYPE_LIMIT)
+    def initialize(changes, method_limit: METHOD_LIMIT, type_limit: TYPE_LIMIT, current_definitions: {})
       @changes = changes
       @method_limit = method_limit
       @type_limit = type_limit
+      @current_definitions = current_definitions
+    end
+
+    def findings
+      @changes.files.keys.sort.flat_map do |path|
+        next [] unless path.start_with?("app/", "lib/") && path.end_with?(".rb")
+        next [] unless ProjectFiles.file?(@changes.root, path)
+        definitions = current_entries(path)
+        next [] unless definitions
+        compare(path, definitions, @changes.previous(path))
+      end
     end
 
     def violations
-      @changes.files.keys.sort.flat_map do |path|
-        next [] unless path.start_with?("app/", "lib/") && path.end_with?(".rb")
-        file = File.join(@changes.root, path)
-        next [] unless ProjectFiles.file?(@changes.root, path)
-        compare(path, File.binread(file), @changes.previous(path))
+      findings.filter_map do |finding|
+        next unless finding[:code] == :size_growth
+        "#{finding[:path]}:#{finding[:line]}: #{finding[:name]} has #{finding[:lines]} lines (limit #{finding[:limit]}, allowed here #{finding[:allowed]})"
       end
     end
 
     private
 
-    def oversized(source, path)
-      definitions = Definitions.new(source, path).entries.reject(&:namespace)
-      definitions.select { |entry| entry.lines > limit(entry) }
+    def current_entries(path)
+      return @current_definitions.fetch(path) if @current_definitions.key?(path)
+      Definitions.new(File.binread(File.join(@changes.root, path)), path).entries
+    end
+
+    def oversized(definitions)
+      definitions.reject(&:namespace).select { |entry| entry.lines > limit(entry) }
         .sort_by { |entry| -entry.lines }
         .group_by { |entry| [entry.kind, entry.name] }
     end
@@ -33,13 +46,15 @@ module ActiveImpact
       (entry.kind == :method) ? @method_limit : @type_limit
     end
 
-    def compare(path, source, previous)
-      baseline = previous ? oversized(previous, path) : {}
-      oversized(source, path).flat_map do |key, group|
+    def compare(path, definitions, previous)
+      baseline = previous ? oversized(Definitions.new(previous, path).entries) : {}
+      oversized(definitions).flat_map do |key, group|
         group.zip(baseline.fetch(key, [])).filter_map do |entry, old|
           allowed = old&.lines || limit(entry)
-          next if entry.lines <= allowed
-          "#{path}:#{entry.line}: #{entry.name} has #{entry.lines} lines (limit #{limit(entry)}, allowed here #{allowed})"
+          next if entry.lines <= limit(entry)
+          {code: (entry.lines > allowed) ? :size_growth : :existing_size_debt,
+           path: path, line: entry.line, name: entry.name, kind: entry.kind,
+           lines: entry.lines, limit: limit(entry), allowed: allowed}
         end
       end
     end
