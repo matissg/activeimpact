@@ -9,7 +9,7 @@ module ActiveImpact
         SCOPE_FIELDS = %w[base created_at expires_at policy_digest schema_version session_id_digest start_identity_digest task_id_digest].freeze
         ATTEMPT_FIELDS = %w[attempt_count created_at expires_at finding_fingerprint schema_version session_id_digest task_id_digest].freeze
         HANDOFF_FIELDS = %w[created_at expires_at finding_fingerprint reason schema_version session_id_digest task_id_digest].freeze
-        CANCELLATION_FIELDS = %w[created_at expires_at schema_version session_id_digest task_id_digest].freeze
+        MARKER_FIELDS = %w[created_at expires_at schema_version session_id_digest task_id_digest].freeze
         HANDOFF_REASONS = %w[changed_failure same_failure evidence_unavailable scope_unavailable].freeze
 
         def self.valid_scope?(state, session_digest, task_digest, now)
@@ -34,8 +34,8 @@ module ActiveImpact
             SessionStateRules.valid_times?(state, now)
         end
 
-        def self.valid_cancellation?(state, session_digest, task_digest, now)
-          exact_fields?(state, CANCELLATION_FIELDS) && state["schema_version"] == 1 &&
+        def self.valid_marker?(state, session_digest, task_digest, now)
+          exact_fields?(state, MARKER_FIELDS) && state["schema_version"] == 1 &&
             state["session_id_digest"] == session_digest && state["task_id_digest"] == task_digest &&
             SessionStateRules.valid_times?(state, now)
         end
@@ -50,7 +50,7 @@ module ActiveImpact
         end
         private_class_method :digest_fields?
 
-        private_constant :SCOPE_FIELDS, :ATTEMPT_FIELDS, :HANDOFF_FIELDS, :CANCELLATION_FIELDS, :HANDOFF_REASONS
+        private_constant :SCOPE_FIELDS, :ATTEMPT_FIELDS, :HANDOFF_FIELDS, :MARKER_FIELDS, :HANDOFF_REASONS
       end
       private_constant :TaskStateRules
     end

@@ -13,6 +13,11 @@ module ActiveImpact
         def run: () -> Integer
       end
 
+      class PermissionRequest
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
       class Stop
         def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
         def run: () -> Integer

@@ -9,19 +9,20 @@ cloud orchestration are not covered by this example.
 ## Install
 
 1. Install ActiveImpact in the Ruby environment used by the project.
-2. Copy `v1/session_start.rb`, `v1/task_start.rb`, `v1/stop.rb`, and
-   `v1/interrupt.rb` into `.codex/hooks/` in the Git worktree. Keep the scripts
-   inside the trusted project.
+2. Copy `v1/session_start.rb`, `v1/task_start.rb`, `v1/permission_request.rb`,
+   `v1/stop.rb`, and `v1/interrupt.rb` into `.codex/hooks/` in the Git worktree.
+   Keep the scripts inside the trusted project.
 3. If `.codex/hooks.json` already exists, merge only the `SessionStart` entry
    for session context. For one-retry correction, also merge
-   `UserPromptSubmit`, `Stop`, and `Interrupt` for one-retry correction.
+   `UserPromptSubmit`, `PermissionRequest`, `Stop`, and `Interrupt` for
+   one-retry correction.
    Preserve all existing events and handlers. If the file does not exist, create
    it from the example and remove any event you do not enable.
 4. Open `/hooks` in the Codex CLI, or Review hooks in the desktop app, and
    review the exact project commands.
 
 The SessionStart command sets `ACTIVEIMPACT_CODEX_SESSION_HOOKS=1`. The
-UserPromptSubmit, Stop, and Interrupt commands set
+UserPromptSubmit, PermissionRequest, Stop, and Interrupt commands set
 `ACTIVEIMPACT_CODEX_STOP_HOOKS=1`,
 `ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation`, and
 `ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1`. Adding these project handlers is the
@@ -69,17 +70,18 @@ message to infer task scope or authorization.
   failure, one fixed handoff message is emitted and the event is then quiet.
 - `Interrupt` records an atomic per-turn cancellation marker. A later Stop event
   for that turn remains quiet, even if a continuation was already requested.
-- The Stop hook does not run on `PermissionRequest` and does not request
-  permission changes. The event contract does not expose a history of prior
-  tool approvals; the adapter never infers approval state from assistant text.
-  Permission decisions remain with Codex.
+- `PermissionRequest` records an atomic per-turn marker before Codex shows its
+  normal approval prompt. It returns no decision and never reads or stores tool
+  arguments or approval text. A later Stop for that turn stays quiet. Corrupt or
+  unavailable marker state also prevents continuation. Permission decisions
+  remain with Codex.
 
 ## Validation scope
 
-Offline RSpec covers SessionStart, task scope, compaction, cancellation, exact
-hook JSON, clean/failing/corrected/repeated outcomes, corrupt and missing
-evidence, concurrent events, and the files inside the built gem. Run the
-exact-input replay with
+Offline RSpec covers SessionStart, task scope, compaction, cancellation,
+approval-request suppression, exact hook JSON, clean/failing/corrected/repeated
+outcomes, corrupt and missing evidence, concurrent events, and the files inside
+the built gem. Run the exact-input replay with
 `bundle exec rspec spec/activeimpact/integration/codex/stop_spec.rb`. Session
 startup on the ActiveImpact checkout previously measured one warmup plus five
 in-process runs at a 0.2468-second median and 0.3688-second maximum. This

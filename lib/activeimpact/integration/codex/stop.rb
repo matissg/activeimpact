@@ -68,6 +68,9 @@ module ActiveImpact
           cancellation = task.cancellation
           return HookOutput.write(@output, nil) if cancellation.status == :ready
           return fallback(MESSAGES.fetch(:unavailable)) unless cancellation.status == :missing
+          approval = task.approval_request
+          return HookOutput.write(@output, nil) if approval.status == :ready
+          return fallback(MESSAGES.fetch(:unavailable)) unless approval.status == :missing
           return prior_handoff(task) unless task.handoff.status == :missing
           assess_task(task, payload, root)
         end

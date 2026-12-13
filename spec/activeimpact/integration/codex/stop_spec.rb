@@ -5,6 +5,7 @@ require "json"
 require "stringio"
 require "timeout"
 require "activeimpact/integration/codex/interrupt"
+require "activeimpact/integration/codex/permission_request"
 require "activeimpact/integration/codex/session_start"
 require "activeimpact/integration/codex/task_start"
 require "activeimpact/integration/codex/stop"
@@ -178,6 +179,55 @@ RSpec.describe "Codex one-retry Stop adapter" do
     expect(repeated_status).to eq(0)
     expect(repeated.fetch("systemMessage")).to include("same blocker")
     expect(repeated_again).to eq("")
+  end
+
+  it "keeps manual approval requests out of automatic continuation" do
+    install_bundle_runner
+    base, receipt = start_task
+    write_item
+    _stdout, error, status = verify_receipt(base, receipt, result: 9)
+    expect(status.exitstatus).to eq(9)
+
+    request = event("PermissionRequest", tool_name: "Bash",
+      tool_input: {command: "git push origin main"}, description: "Approve publishing")
+    permission_status, permission_output = invoke(ActiveImpact::Integration::Codex::PermissionRequest, request)
+    repeated_status, repeated_output = invoke(ActiveImpact::Integration::Codex::PermissionRequest, request)
+    marker_data = Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/tasks/*.json"))
+      .map { |path| File.read(path) }.join
+    stop = stop_output(last_assistant_message: error)
+
+    expect(permission_status).to eq(0)
+    expect(permission_output).to eq("")
+    expect(repeated_status).to eq(0)
+    expect(repeated_output).to eq("")
+    expect(marker_data).not_to include("git push", "Approve publishing")
+    expect(stop).to eq("")
+  end
+
+  it "leaves an unscoped permission request for Codex to handle normally" do
+    result = JSON.parse(invoke(ActiveImpact::Integration::Codex::PermissionRequest,
+      event("PermissionRequest", tool_name: "Bash")).last)
+
+    expect(result.fetch("systemMessage")).to include("could not record")
+    expect(Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/tasks/*.json"))).to be_empty
+  end
+
+  it "fails closed when permission request state is corrupt" do
+    install_bundle_runner
+    base, receipt = start_task
+    write_item
+    _stdout, error, status = verify_receipt(base, receipt, result: 9)
+    expect(status.exitstatus).to eq(9)
+    invoke(ActiveImpact::Integration::Codex::PermissionRequest,
+      event("PermissionRequest", tool_name: "Bash", tool_input: {command: "ignored"}))
+    marker = Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/tasks/*.json")).find do |path|
+      JSON.parse(File.read(path)).keys.sort == %w[created_at expires_at schema_version session_id_digest task_id_digest]
+    end
+    File.write(marker, "{")
+
+    result = JSON.parse(stop_output(last_assistant_message: error))
+
+    expect(result.fetch("systemMessage")).to include("unavailable or corrupt")
   end
 
   it "finishes after a verified correction and reports a different repeated failure" do

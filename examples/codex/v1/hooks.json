@@ -24,6 +24,17 @@
         ]
       }
     ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_permission_request_v1.rb\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

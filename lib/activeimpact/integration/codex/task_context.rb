@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../changes"
+require_relative "../../verification"
 require_relative "../../verification/worktree_fingerprint"
 require_relative "project_root"
 require_relative "task_state"
