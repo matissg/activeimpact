@@ -50,7 +50,7 @@ module ActiveImpact
       size_paths = changes.files.keys.grep(/\A(?:app|lib)\/.*\.rb\z/)
       @index = Audit::Index.new(changes.root, definition_paths: size_paths)
       @impact = Audit.impact(changes, index: @index)
-      @size_check = SizeCheck.new(changes, **limits, current_definitions: @index.definitions)
+      @size_check = SizeCheck.new(changes, **limits, index: @index)
       @plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths,
         affected: @impact[:affected], predecessors: @impact[:predecessors])
       @scope = Verification::Scope.new(root: changes.root, paths: changes.paths,

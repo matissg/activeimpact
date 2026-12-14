@@ -30,12 +30,7 @@ module ActiveImpact
 
     def self.impact(changes, index: nil)
       index ||= Index.new(changes.root)
-      historical = Hash.new { |hash, name| hash[name] = [] }
-      changes.previous_sources.each do |path, source|
-        RubyFacts.new(source, path).constants.each { |name| historical[name] << path }
-      rescue ArgumentError => error
-        index.warn(path: path, kind: :baseline_parse, message: "Baseline #{error.message}")
-      end
+      historical = index.previous_constants(changes.previous_sources)
       graph = Graph.new(index, historical: historical)
       affected, predecessors = graph.affected_with_predecessors(changes.paths)
       edges = graph.edges.select { |edge| affected.include?(edge[:target]) }

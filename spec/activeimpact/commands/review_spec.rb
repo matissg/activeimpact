@@ -68,16 +68,31 @@ RSpec.describe "activeimpact review" do
 
   it "preserves the allowance for a renamed oversized definition" do
     write(".activeimpact.yml", policy_source)
-    write("lib/old.rb", method_source(12))
+    previous_source = method_source(12)
+    write("lib/old.rb", previous_source)
     write("spec/old_spec.rb")
     base = commit
     git("mv", "lib/old.rb", "lib/new.rb")
+    write("lib/new.rb", previous_source + "# moved content\n")
     write("spec/new_spec.rb")
+    baseline_parse_count = 0
+    allow(Prism).to receive(:parse).and_wrap_original do |original, source, **options|
+      baseline_parse_count += 1 if source == previous_source
+      original.call(source, **options)
+    end
 
-    report, error, status = review(base, "--trusted-policy")
-    expect(status.exitstatus).to eq(0), error
+    output = StringIO.new
+    allow($stdout).to receive(:puts) { |value| output.puts(value) }
+    result = nil
+    Dir.chdir(@root) do
+      result = ActiveImpact::CLI.new.run(["review", "--base", base, "--json", "--trusted-policy"])
+    end
+    report = JSON.parse(output.string)
+
+    expect(result).to eq(0)
     expect(report.dig("findings", 0)).to include("code" => "existing_size_debt", "severity" => "info")
     expect(report.dig("findings", 0, "location", "path")).to eq("lib/new.rb")
+    expect(baseline_parse_count).to eq(1)
   end
 
   it "keeps dynamic references, duplicate bodies and unmapped sources advisory" do
@@ -181,10 +196,11 @@ RSpec.describe "activeimpact review" do
     expect(summary.fetch("finding_summary")).to eq(report.fetch("finding_summary"))
   end
 
-  it "parses each current Ruby source once through one shared index" do
+  it "parses each current and baseline Ruby source once through one shared index" do
     path = "app/models/item.rb"
     write(".activeimpact.yml", policy_source(2))
-    write(path, method_source(2))
+    previous_source = method_source(2)
+    write(path, previous_source)
     write("spec/models/item_spec.rb")
     base = commit
     current_source = method_source(3)
@@ -192,9 +208,11 @@ RSpec.describe "activeimpact review" do
     output = StringIO.new
     allow($stdout).to receive(:puts) { |value| output.puts(value) }
     expect(ActiveImpact::Audit::Index).to receive(:new).once.and_call_original
-    parsed_source_count = 0
+    current_source_count = 0
+    previous_source_count = 0
     allow(Prism).to receive(:parse).and_wrap_original do |original, source, **options|
-      parsed_source_count += 1 if options[:filepath] == path && source == current_source
+      current_source_count += 1 if options[:filepath] == path && source == current_source
+      previous_source_count += 1 if options[:filepath] == path && source == previous_source
       original.call(source, **options)
     end
 
@@ -205,6 +223,18 @@ RSpec.describe "activeimpact review" do
 
     expect(result).to eq(3)
     expect(JSON.parse(output.string).fetch("result")).to eq("policy_failure")
-    expect(parsed_source_count).to eq(1)
+    expect(current_source_count).to eq(1)
+    expect(previous_source_count).to eq(1)
+  end
+
+  it "keeps baseline parse errors fail-closed when sharing parsed definitions" do
+    path = write("lib/broken.rb", "class Broken\n")
+    base = commit
+    File.write(path, "class Broken; end\n")
+
+    report, error, status = review(base)
+
+    expect(status.exitstatus).to eq(4), error
+    expect(report.fetch("result")).to eq("analysis_failure")
   end
 end

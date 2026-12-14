@@ -5,11 +5,11 @@ module ActiveImpact
     METHOD_LIMIT = 15
     TYPE_LIMIT = 150
 
-    def initialize(changes, method_limit: METHOD_LIMIT, type_limit: TYPE_LIMIT, current_definitions: {})
+    def initialize(changes, method_limit: METHOD_LIMIT, type_limit: TYPE_LIMIT, index: nil)
       @changes = changes
       @method_limit = method_limit
       @type_limit = type_limit
-      @current_definitions = current_definitions
+      @index = index
     end
 
     def findings
@@ -32,7 +32,7 @@ module ActiveImpact
     private
 
     def current_entries(path)
-      return @current_definitions.fetch(path) if @current_definitions.key?(path)
+      return @index.definitions.fetch(path) if @index&.definitions&.key?(path)
       Definitions.new(File.binread(File.join(@changes.root, path)), path).entries
     end
 
@@ -47,7 +47,7 @@ module ActiveImpact
     end
 
     def compare(path, definitions, previous)
-      baseline = previous ? oversized(Definitions.new(previous, path).entries) : {}
+      baseline = previous ? oversized(previous_entries(path, previous)) : {}
       oversized(definitions).flat_map do |key, group|
         group.zip(baseline.fetch(key, [])).filter_map do |entry, old|
           allowed = old&.lines || limit(entry)
@@ -57,6 +57,13 @@ module ActiveImpact
            lines: entry.lines, limit: limit(entry), allowed: allowed}
         end
       end
+    end
+
+    def previous_entries(path, source)
+      original_path = @changes.files.fetch(path)
+      previous = @index&.previous_definitions&.fetch(original_path, nil)
+      raise previous if previous.is_a?(Exception)
+      previous || Definitions.new(source, path).entries
     end
   end
 end

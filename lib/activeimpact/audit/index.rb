@@ -30,6 +30,23 @@ module ActiveImpact
         warning_details << Diagnostic.new(path, line, kind, message)
       end
 
+      def previous_definitions
+        @previous_definitions ||= {}
+      end
+
+      def previous_constants(sources)
+        historical = Hash.new { |hash, name| hash[name] = [] }
+        sources.each do |path, source|
+          facts = RubyFacts.new(source, path)
+          previous_definitions[path] = facts.entries
+          facts.constants.each { |name| historical[name] << path }
+        rescue ArgumentError => error
+          previous_definitions[path] = error
+          warn(path: path, kind: :baseline_parse, message: "Baseline #{error.message}")
+        end
+        historical
+      end
+
       private
 
       def source_paths
