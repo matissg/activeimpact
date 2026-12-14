@@ -23,6 +23,7 @@ module ActiveImpact
       "Routes, templates, scheduled jobs and call effects use bounded conventions. Dynamic dispatch can hide callers.",
       "Reachability is file-level. A branch count or repeated method body does not establish a defect."
     ].freeze
+    private_constant :SCHEMA_VERSION, :LIMITATIONS
 
     def self.test?(path)
       Architecture::SourceGroup.test?(path)

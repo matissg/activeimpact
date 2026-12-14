@@ -8,6 +8,7 @@ module ActiveImpact
   module Presentation
     class Review
       FINDING_LIMIT = 5
+      private_constant :FINDING_LIMIT
 
       def initialize(report, verification: nil)
         @report, @verification = report, verification

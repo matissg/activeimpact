@@ -7,6 +7,7 @@ module ActiveImpact
       ROW_LIMIT = 5
       LINK_LIMIT = 8
       STRING_LIMIT = 240
+      private_constant :SCHEMA_VERSION, :STRING_LIMIT
 
       def self.options(parser, options, description)
         parser.on("--json", description) { options[:json] = true }

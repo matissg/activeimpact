@@ -20,6 +20,7 @@ module ActiveImpact
         event: %i[instrument]
       }.freeze
       EFFECT_BY_CALL = EFFECTS.flat_map { |kind, names| names.product([kind]) }.to_h.freeze
+      private_constant :EFFECTS, :EFFECT_BY_CALL
       attr_reader :references, :effects, :warnings, :metrics, :fingerprints
 
       def initialize(source, path)

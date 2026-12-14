@@ -5,6 +5,7 @@ module ActiveImpact
     class Index
       SOURCE_DIRECTORIES = %w[app lib config db spec test].freeze
       EXCLUDED = %w[app/assets/ app/javascript/ spec/fixtures/ test/fixtures/].freeze
+      private_constant :SOURCE_DIRECTORIES
 
       attr_reader :root, :files, :references, :warning_details, :duplicates, :definitions
 
