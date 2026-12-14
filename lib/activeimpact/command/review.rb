@@ -2,9 +2,10 @@
 
 require "optparse"
 require_relative "../presentation/review"
+require_relative "review_options"
 
 module ActiveImpact
-  module Commands
+  module Command
     class Review
       def run(args)
         changes = nil
@@ -35,13 +36,10 @@ module ActiveImpact
       def option_parser(options)
         OptionParser.new do |opts|
           opts.banner = "Usage: activeimpact review --base REF --json [--summary] [options]"
-          opts.on("--base REF", "Compare with the merge base of REF and HEAD") { |ref| options[:base] = ref }
+          ReviewOptions.add_base(opts, options)
           opts.on("--json", "Print the full review report as JSON") { options[:json] = true }
           opts.on("--summary", "Bound findings and include omission counts") { options[:summary] = true }
-          opts.on("--method-limit N", Integer, "Maximum method body lines (15)") { |n| options[:limits][:method_limit] = n }
-          opts.on("--type-limit N", Integer, "Maximum class or module body lines (150)") { |n| options[:limits][:type_limit] = n }
-          opts.on("--policy PATH", "Select a repository-relative YAML policy file") { |path| options[:policy] = path }
-          opts.on("--trusted-policy", "Read the selected policy from the explicit base") { options[:trusted_policy] = true }
+          ReviewOptions.add_size_limits(opts, options)
           opts.on("-h", "--help", "Show this help") { options[:help] = true }
         end
       end

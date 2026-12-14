@@ -14,6 +14,8 @@ RSpec.describe "activeimpact review" do
 
     expect(status.exitstatus).to eq(0), error
     expect(output).to include("Usage: activeimpact review")
+    flags = %w[--base --json --summary --method-limit --type-limit --policy --trusted-policy]
+    expect(flags.map { |flag| output.index(flag) }).to eq(flags.map { |flag| output.index(flag) }.sort)
   end
 
   def method_source(lines)

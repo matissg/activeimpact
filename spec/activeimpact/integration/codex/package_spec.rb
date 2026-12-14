@@ -29,6 +29,23 @@ RSpec.describe "ActiveImpact Codex gem installation" do
       "examples/codex/v1/permission_request.rb", "examples/codex/v1/stop.rb", "examples/codex/v1/interrupt.rb")
   end
 
+  it "ships singular command files and matches the installed CLI to the checkout" do
+    expect(installation.files).to include(*%w[
+      lib/activeimpact/command/audit.rb
+      lib/activeimpact/command/changed.rb
+      lib/activeimpact/command/inspect.rb
+      lib/activeimpact/command/review.rb
+      lib/activeimpact/command/review_options.rb
+      lib/activeimpact/command/snapshot.rb
+    ])
+    expect(installation.files.grep(%r{\Alib/activeimpact/commands/})).to be_empty
+
+    %w[version review].each do |command|
+      args = (command == "review") ? [command, "--help"] : [command]
+      expect(cli_result(installation.gem_root, args)).to eq(cli_result(source_root, args))
+    end
+  end
+
   it "runs the installed README and hook lifecycle without loading from the checkout" do
     expect(consumer.gem_loaded_path).to eq(installation.gem_root)
     expect(consumer.gem_loaded_path).not_to start_with("#{source_root}/")
@@ -87,6 +104,13 @@ RSpec.describe "ActiveImpact Codex gem installation" do
 
   def run_session_start(session)
     expect_quiet_hook("SessionStart", session, nil, source: "startup")
+  end
+
+  def cli_result(root, args)
+    executable = (root == source_root) ? File.join(root, "exe/activeimpact") : File.join(installation.gem_home, "bin/activeimpact")
+    ruby_options = (root == source_root) ? ["-I#{root}/lib"] : []
+    Open3.capture3(installation.environment, RbConfig.ruby, *ruby_options, executable, *args)
+      .then { |output, error, status| [output, error, status.exitstatus] }
   end
 
   def fail_price_verifications(contexts)

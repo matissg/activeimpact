@@ -776,11 +776,9 @@ the Rails project has views.
 
 ### Ruby code organization
 
-Use singular nouns for new namespace segments, such as
-`ActiveImpact::Integration`. Preserve established names like
-`ActiveImpact::Commands` and the `commands/` require paths as compatibility
-interfaces; the command namespace is being migrated to a singular canonical
-path with those names retained as shims.
+Use singular nouns for namespace segments, such as
+`ActiveImpact::Integration` and `ActiveImpact::Command`. Command implementations
+and require paths live under `command/`.
 
 Use symbols for finite identifiers owned by Ruby code, including internal hash
 keys and private decisions. Keep strings for text and data, and preserve public
@@ -789,8 +787,9 @@ allowlist before mapping them to symbols; never symbolize arbitrary input.
 
 `ActiveImpact::Audit` owns source discovery, reference resolution and analytical
 evidence. `ActiveImpact::Architecture` builds comparable architecture views
-from that evidence. `ActiveImpact::Commands` owns CLI parsing and output for
-audit, inspect and snapshot. `ActiveImpact::Verification` owns spec inventory,
+from that evidence. `ActiveImpact::Command` owns CLI parsing and output for all
+CLI commands; `Command::Review` is the CLI adapter, distinct from the core
+`ActiveImpact::Review` analysis. `ActiveImpact::Verification` owns spec inventory,
 selection, scope, worktree identity, state storage and the runner.
 `ActiveImpact::Presentation` formats plans and saved reports. Shared
 `Definitions`, `Changes` and `SizeCheck` stay at the gem root. `PlanFormatter`

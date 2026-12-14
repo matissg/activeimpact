@@ -5,7 +5,7 @@ require "optparse"
 require_relative "../presentation/summary"
 
 module ActiveImpact
-  module Commands
+  module Command
     class Inspect
       def run(args)
         require_relative "../audit"

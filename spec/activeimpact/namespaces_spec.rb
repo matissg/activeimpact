@@ -3,18 +3,19 @@
 require "activeimpact/audit"
 require "activeimpact/cli"
 require_relative "../support/repository"
-require "activeimpact/commands/audit"
-require "activeimpact/commands/inspect"
-require "activeimpact/commands/snapshot"
+require "activeimpact/command/audit"
+require "activeimpact/command/inspect"
+require "activeimpact/command/snapshot"
 require "activeimpact/audit/report_writer"
 require "activeimpact/verification/spec_plan"
 require "activeimpact/verification/scope"
 
 RSpec.describe "ActiveImpact namespaces" do
-  it "keeps the existing constants while exposing their responsible namespaces" do
-    expect(ActiveImpact::Commands::Audit).to be_a(Class)
-    expect(ActiveImpact::Commands::Inspect).to be_a(Class)
-    expect(ActiveImpact::Commands::Snapshot).to be_a(Class)
+  it "uses singular command and architecture namespaces" do
+    expect(ActiveImpact::Command::Audit).to be_a(Class)
+    expect(ActiveImpact::Command::Inspect).to be_a(Class)
+    expect(ActiveImpact::Command::Snapshot).to be_a(Class)
+    expect(ActiveImpact.const_defined?(:Commands, false)).to be(false)
     expect(ActiveImpact::Architecture::Overview).to be_a(Class)
     expect(ActiveImpact::Architecture::Snapshot).to be_a(Class)
     expect(ActiveImpact::Architecture::Comparison).to be_a(Class)
@@ -25,6 +26,32 @@ RSpec.describe "ActiveImpact namespaces" do
     expect(ActiveImpact::Presentation::ReportWriter).to be(ActiveImpact::Audit::ReportWriter)
     expect(ActiveImpact::Audit.test?("spec/models/order_spec.rb")).to be(true)
     expect(ActiveImpact::Audit.test?("app/services/orders/submit.rb")).to be(false)
+  end
+
+  {
+    "audit" => "Audit",
+    "changed" => "Changed",
+    "inspect" => "Inspect",
+    "review" => "Review",
+    "snapshot" => "Snapshot"
+  }.each do |feature, constant|
+    it "loads Command::#{constant} directly without eager loading other commands" do
+      code = <<~RUBY
+        require #{"activeimpact/command/#{feature}".dump}
+        abort unless ActiveImpact::Command::#{constant}.name == "ActiveImpact::Command::#{constant}"
+        handlers = %w[Audit Changed Inspect Review Snapshot]
+        loaded = ActiveImpact::Command.constants(false).map(&:to_s) & handlers
+        abort "unexpected eager command load: \#{loaded.inspect}" unless loaded == [#{constant.dump}]
+        abort if $LOADED_FEATURES.any? { |feature| feature.end_with?("/activeimpact/cli.rb") }
+        if #{(constant == "Review").inspect}
+          require "activeimpact/review"
+          abort if ActiveImpact::Command::Review.equal?(ActiveImpact::Review)
+        end
+      RUBY
+      lib = File.expand_path("../../lib", __dir__)
+      _output, error, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", "-e", code)
+      expect(status).to be_success, error
+    end
   end
 end
 

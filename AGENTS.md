@@ -13,9 +13,9 @@ For substantial refactoring, run $ponytail:ponytail-audit first.
 - Use singular nouns for new namespace modules and path segments under
   `lib/activeimpact`, such as `ActiveImpact::Command` and
   `ActiveImpact::Integration`.
-- Preserve documented public names such as `ActiveImpact::Commands` and its
-  `commands/` require paths for compatibility. Do not add new plural namespace
-  trees or rename existing ones without a compatibility migration.
+- Keep CLI command classes under `ActiveImpact::Command` and `command/` paths.
+  Remove obsolete plural command namespaces and require trees during migrations;
+  add compatibility aliases only for a named, active consumer.
 
 ## Ruby values
 

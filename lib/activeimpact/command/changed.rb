@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-require "json"
 require "optparse"
+require_relative "review_options"
 
 module ActiveImpact
-  module Commands
+  module Command
     class Changed
       def run(command, args)
         options = parse(command, args)
@@ -101,8 +101,8 @@ module ActiveImpact
       def option_parser(command, options)
         OptionParser.new do |opts|
           opts.banner = "Usage: activeimpact #{command} [options]"
-          opts.on("--base REF", "Compare with the merge base of REF and HEAD") { |ref| options[:base] = ref }
-          size_options(opts, options[:limits], options) if %w[check-size verify evidence].include?(command)
+          ReviewOptions.add_base(opts, options)
+          ReviewOptions.add_size_limits(opts, options) if %w[check-size verify evidence].include?(command)
           hook_options(opts, options[:hooks], command) if %w[verify evidence].include?(command)
           receipt_option(opts, command, options)
           opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if %w[verify evidence].include?(command)
@@ -132,13 +132,6 @@ module ActiveImpact
         raise ArgumentError, "--trusted-policy requires --base REF or ACTIVEIMPACT_BASE" if options[:trusted_policy] && options[:base].nil?
         raise ArgumentError, "--format and --json cannot be combined" if options[:format] && options[:json]
         raise ArgumentError, "--explain for verify requires --impact" if command == "verify" && options[:explain] && !options[:impact]
-      end
-
-      def size_options(opts, limits, options)
-        opts.on("--method-limit N", Integer, "Maximum method body lines (15)") { |n| limits[:method_limit] = n }
-        opts.on("--type-limit N", Integer, "Maximum class or module body lines (150)") { |n| limits[:type_limit] = n }
-        opts.on("--policy PATH", "Select a repository-relative YAML policy file") { |path| options[:policy] = path }
-        opts.on("--trusted-policy", "Read the selected policy from an explicit base") { options[:trusted_policy] = true }
       end
 
       def hook_options(opts, hooks, command)

@@ -44,28 +44,28 @@ module ActiveImpact
     private
 
     def run_changed(command, args)
-      require_relative "commands/changed"
-      Commands::Changed.new.run(command, args)
+      require_relative "command/changed"
+      Command::Changed.new.run(command, args)
     end
 
     def audit(args)
-      require_relative "commands/audit"
-      Commands::Audit.new.run(args)
+      require_relative "command/audit"
+      Command::Audit.new.run(args)
     end
 
     def run_inspect(args)
-      require_relative "commands/inspect"
-      Commands::Inspect.new.run(args)
+      require_relative "command/inspect"
+      Command::Inspect.new.run(args)
     end
 
     def snapshot(args)
-      require_relative "commands/snapshot"
-      Commands::Snapshot.new.run(args)
+      require_relative "command/snapshot"
+      Command::Snapshot.new.run(args)
     end
 
     def run_review(args)
-      require_relative "commands/review"
-      Commands::Review.new.run(args)
+      require_relative "command/review"
+      Command::Review.new.run(args)
     end
 
     def scan(args)

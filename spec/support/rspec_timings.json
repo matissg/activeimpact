@@ -7,7 +7,7 @@
   "spec/activeimpact/ci_impact_summary_spec.rb": 0.743,
   "spec/activeimpact/ci_workflow_spec.rb": 0.878,
   "spec/activeimpact/cli_spec.rb": 0.001,
-  "spec/activeimpact/commands/review_spec.rb": 6.605,
+  "spec/activeimpact/command/review_spec.rb": 6.605,
   "spec/activeimpact/constant_references_spec.rb": 0.085,
   "spec/activeimpact/corrective_feedback_rule_spec.rb": 0.001,
   "spec/activeimpact/integration/codex/package_spec.rb": 25.681,
