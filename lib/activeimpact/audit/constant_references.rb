@@ -17,6 +17,11 @@ module ActiveImpact
         visit(node.value)
       end
 
+      def visit_local_variable_write_node(node)
+        @local_strings[node.name] = static_string(node.value) if @local_strings
+        super
+      end
+
       def visit_constant_read_node(node)
         reference(node, :constant)
       end
@@ -87,7 +92,7 @@ module ActiveImpact
 
       def record_const_get(node)
         literal = node.arguments&.arguments&.first
-        name = literal.unescaped if literal.is_a?(Prism::StringNode) || literal.is_a?(Prism::SymbolNode)
+        name = static_string(literal)
         prefix = constant_name(node.receiver)
         if name && !name.empty? && (prefix || !node.receiver || name.start_with?("::"))
           prefix = @nesting.last unless node.receiver
@@ -97,6 +102,23 @@ module ActiveImpact
         else
           warnings << Diagnostic.new(@path, node.location.start_line, :unresolved_dynamic_reference, "unresolved const_get")
         end
+      end
+
+      def static_string(node)
+        return node.unescaped if node.is_a?(Prism::StringNode) || node.is_a?(Prism::SymbolNode)
+        return @local_strings&.[](node.name) if node.is_a?(Prism::LocalVariableReadNode)
+        joined_static_string(node) if node.is_a?(Prism::CallNode)
+      end
+
+      def joined_static_string(node)
+        return unless node.name == :join && node.block.nil? && node.receiver.is_a?(Prism::ArrayNode)
+        arguments = node.arguments&.arguments || []
+        return if arguments.size > 1
+        separator = arguments.empty? ? "" : static_string(arguments.first)
+        return if !arguments.empty? && separator.nil?
+        parts = node.receiver.elements.map { |element| static_string(element) }
+        return if parts.any?(&:nil?)
+        parts.join(separator)
       end
     end
   end

@@ -20,9 +20,14 @@ module ActiveImpactRegression
       Dir.mktmpdir("activeimpact-o4.1-") do |workspace|
         runner = ScenarioRunner.new(repository_root: @repository_root, workspace: workspace)
         results = run_cases(runner)
-        puts JSON.pretty_generate(Report.new(results, SEED).to_h)
+        report = Report.new(results, SEED).to_h
+        puts JSON.pretty_generate(report)
+        if report.dig(:promotion_gate, :status) == "blocked"
+          1
+        else
+          0
+        end
       end
-      0
     rescue => error
       warn "O4.1 corpus failed: #{error.message}"
       1

@@ -30,14 +30,19 @@ are `null` when their denominator is zero. Deliberately
 empty selections calibrate false-negative detection and prove that the
 high-risk gate blocks promotion; calibration runs are reported separately and
 do not contaminate corpus metrics. The promotion gate blocks on any unexplained
-miss in a high-risk case.
+miss in a high-risk case, and the benchmark exits nonzero when that gate is
+blocked.
 
-The hidden dynamic fixture deliberately builds a constant name at runtime.
-ActiveImpact cannot connect that call statically, so the case must recommend
-manual review and the full suite exposes its failure. The nested constant and
-deleted-class cases exercise reverse dependency selection. These measurements
-describe only this small public corpus; they do not establish general recall or
-authorize automatic enforcement by themselves.
+The hidden dynamic fixture builds a constant name from literal strings with
+`Array#join` and passes it through a local variable to `Object.const_get`.
+ActiveImpact resolves this bounded expression without running project code and
+selects the registry integration spec. Its high-risk variant adds a weak direct
+spec that still passes after the mutation; the integration spec remains
+selected and catches the failure. Unsupported or uncertain dynamic expressions
+remain warnings for review. The nested constant and deleted-class cases also
+exercise reverse dependency selection. These measurements describe only this
+small public corpus; they do not establish general recall or authorize
+automatic enforcement by themselves.
 
 See [the paired workflow evaluation protocol](evaluation/README.md) for the
 opt-in, offline O4.2 summarizer and synthetic-only study fixture.

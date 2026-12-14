@@ -36,7 +36,8 @@ module ActiveImpact
       @targets = @seen_targets.to_a.sort
       @additional_targets = (@seen_targets - @direct_targets).to_a.sort
       @eligible_spec_count = @inventory.specs.size
-      @unmapped = @mappings.select { |path, specs| specs.empty? && @inventory.source_path?(path) }.keys
+      unmapped = @mappings.select { |path, specs| specs.empty? && @inventory.source_path?(path) }.keys
+      @unmapped = unmapped - selected_dependencies.to_a
     end
 
     public
@@ -157,6 +158,12 @@ module ActiveImpact
       selection_evidence.keys.sort.to_h do |target|
         [target, selection_evidence[target].sort_by { |item| [item[:origin], item[:source], item[:match]] }]
       end
+    end
+
+    def selected_dependencies
+      mapped = @mappings.select { |_, targets| targets.any? }.keys.to_set
+      @predecessors.to_a.reverse_each { |path, edge| mapped << edge[:target] if mapped.include?(path) }
+      mapped
     end
 
     def graph_path(path)

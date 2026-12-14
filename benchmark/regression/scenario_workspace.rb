@@ -35,6 +35,7 @@ module ActiveImpactRegression
       FileUtils.mkdir_p(root)
       fixture = safe_path(@fixture_root, scenario.fetch("fixture"))
       FileUtils.cp_r(File.join(fixture, "."), root)
+      write_files(root, scenario.fetch("baseline_writes", {}))
       initialize_git(root)
       root
     end
@@ -58,10 +59,14 @@ module ActiveImpactRegression
 
     def apply_scenario(roots, scenario)
       roots.each do |project|
-        scenario.fetch("writes").each { |path, content| write(project, path, content) }
+        write_files(project, scenario.fetch("writes"))
         scenario.fetch("deletes").each { |path| FileUtils.rm_f(safe_path(project, path)) }
         git(project, "add", "--all")
       end
+    end
+
+    def write_files(root, files)
+      files.each { |path, content| write(root, path, content) }
     end
 
     def write(root, path, content)

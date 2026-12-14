@@ -92,7 +92,23 @@
     "deletes": [],
     "expected_failures": ["spec/integration/registry_spec.rb|Registry loads a plugin by registry name"],
     "relevant_specs": ["spec/integration/registry_spec.rb"],
-    "expected_action": "manual_review"
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "hidden-dynamic-dispatch-weak-direct-spec",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "high",
+    "baseline_writes": {
+      "spec/lib/plugins/current_spec.rb": "require_relative \"../../../lib/plugins/current\"\n\nRSpec.describe Plugins::Current do\n  it(\"returns a status string\") { expect(described_class.call).to be_a(String) }\nend\n"
+    },
+    "writes": {
+      "lib/plugins/current.rb": "# frozen_string_literal: true\n\nmodule Plugins\n  class Current\n    def self.call\n      \"broken\"\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/integration/registry_spec.rb|Registry loads a plugin by registry name"],
+    "relevant_specs": ["spec/integration/registry_spec.rb", "spec/lib/plugins/current_spec.rb"],
+    "expected_action": "selected_targets"
   },
   {
     "name": "unrelated-documentation",
