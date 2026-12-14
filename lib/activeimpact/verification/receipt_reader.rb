@@ -6,7 +6,7 @@ require_relative "rspec_execution_evidence"
 
 module ActiveImpact
   class Verification::ReceiptReader
-    MAX_BYTES = 65_536
+    MAX_BYTES = Verification::RSpecExecutionEvidence.max_bytes + 65_536
     SUPPORTED_SCHEMA_VERSIONS = [1, 2].freeze
     ROOT_FIELDS = %w[command hooks identity result rspec schema_version scope size targets].freeze
     IDENTITY_FIELDS = %w[analyzer_version base complete content_digest context_digest deleted_count finish_complete
@@ -122,7 +122,7 @@ module ActiveImpact
 
     def unavailable_execution?(execution)
       execution["complete"].equal?(false) && execution["dry_run"].nil? &&
-        %w[malformed missing mismatch not_run target_limit target_mismatch temporary_storage_unavailable].include?(execution["reason"]) &&
+        %w[argument_limit malformed missing mismatch not_run target_limit target_mismatch temporary_storage_unavailable].include?(execution["reason"]) &&
         execution["files_to_run"] == [] && execution["targets"] == []
     end
 

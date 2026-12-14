@@ -14,6 +14,78 @@ RSpec.describe "RSpec receipt execution evidence" do
     expect(ActiveImpact::Verification::RSpecExecutionEvidence.valid_target?(target)).to be(false)
   end
 
+  it "rejects missing, duplicate and foreign executed files" do
+    digests = %w[a b].map { |value| Digest::SHA256.hexdigest(value) }.sort_by(&:b)
+    targets = digests.map do |sha256|
+      {"defined" => 1, "failed" => 0, "passed" => 1, "pending" => 0, "started" => 1, "sha256" => sha256}
+    end
+
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.valid_target_list?(targets, digests)).to be(true)
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.valid_target_list?(targets, [digests.first])).to be(false)
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.valid_target_list?(targets, [*digests, "f" * 64])).to be(false)
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.valid_target_list?(targets, [*digests, digests.last])).to be(false)
+  end
+
+  it "rejects passing examples loaded outside the selected files" do
+    write("lib/price.rb", "module Price; def self.v; 1; end; end\n")
+    write("spec/price_spec.rb", 'require_relative "../lib/price"; RSpec.describe(Price) { it { expect(Price.v).to eq(2) } }' + "\n")
+    write("spec/foreign_spec.rb", 'RSpec.describe("foreign") { it { expect(true).to be(true) } }' + "\n")
+    @base = commit
+    write("lib/price.rb", "module Price; def self.v; 2; end; end\n")
+    options = {"SPEC_OPTS" => "--require ./spec/foreign_spec.rb"}
+
+    Dir.mktmpdir("activeimpact-rspec-evidence-") do |directory|
+      path = receipt_path(directory)
+      output, error, status = verify_receipt(path, env: options)
+      execution = receipt(path).dig("rspec", "execution")
+
+      expect(status).to be_success, output + error
+      expect(execution).to include("status" => "unavailable", "reason" => "malformed")
+      expect(assess_receipt(path, env: options).dig("evidence", "receipt", "status")).to eq("insufficient")
+    end
+  end
+
+  it "passes bounded target manifests instead of digest arrays in the environment" do
+    capture = ActiveImpact::Verification::RSpecExecutionEvidence.new(root: @root, targets: ["spec/price_spec.rb"])
+    environment = capture.environment
+    manifest_path = environment.fetch("ACTIVEIMPACT_RSPEC_TARGET_MANIFEST_PATH")
+
+    expect(environment.keys).to contain_exactly("ACTIVEIMPACT_RSPEC_EVIDENCE_PATH", "ACTIVEIMPACT_RSPEC_TARGET_MANIFEST_PATH")
+    expect(environment.values.sum(&:bytesize)).to be < 256
+    expect(JSON.parse(File.read(manifest_path))).to eq([Digest::SHA256.hexdigest("spec/price_spec.rb")])
+    expect(File.stat(manifest_path).mode & 0o077).to eq(0)
+    capture.read
+    expect(File).not_to exist(manifest_path)
+  end
+
+  it "reports actionable target and argument limits" do
+    too_many = Array.new(ActiveImpact::Verification::RSpecExecutionEvidence.max_targets + 1) do |index|
+      "spec/#{index}_spec.rb"
+    end
+    capture = ActiveImpact::Verification::RSpecExecutionEvidence.new(root: @root, targets: too_many)
+    expect(capture.read.to_h).to include(status: "unavailable", reason: "target_limit")
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.limit_reason(too_many)).to eq(:target_limit)
+
+    too_long = Array.new(900) { |index| "spec/#{index}#{"x" * 80}_spec.rb" }
+    capture = ActiveImpact::Verification::RSpecExecutionEvidence.new(root: @root, targets: too_long)
+    expect(capture.read.to_h).to include(status: "unavailable", reason: "argument_limit")
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.limit_reason(too_long)).to eq(:argument_limit)
+  end
+
+  it "bounds target count and path arguments before launching RSpec" do
+    write("spec/target_spec.rb")
+    targets = Array.new(ActiveImpact::Verification::RSpecExecutionEvidence.max_targets + 1, "spec/target_spec.rb")
+    verification = ActiveImpact::Verification.allocate
+    verification.instance_variable_set(:@changes, Struct.new(:root).new(@root))
+
+    expect { verification.send(:run_rspec, targets) }.to raise_error(ArgumentError, /4096 selected specs/)
+
+    long_path = "spec/#{"nested/" * 10}target_spec.rb"
+    write(long_path)
+    targets = Array.new(900, long_path)
+    expect { verification.send(:run_rspec, targets) }.to raise_error(ArgumentError, /65536 path bytes/)
+  end
+
   def price_project(expectation: 2, examples: nil)
     write("lib/price.rb", "module Price; def self.v; 1; end; end\n")
     write("spec/price_spec.rb", examples || <<~SPEC)
@@ -52,6 +124,29 @@ RSpec.describe "RSpec receipt execution evidence" do
     {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"}
   end
 
+  def generated_specs(count)
+    paths = (0...count).map { |index| "spec/generated/target_%04d_spec.rb" % index }
+    paths.each_with_index { |path, index| write(path, generated_spec(index)) }
+    @base = commit
+    paths
+  end
+
+  def generated_spec(index, marker: nil)
+    marker = "# #{marker}\n" if marker
+    "#{marker}RSpec.describe(\"generated #{index}\") { it(\"passes\") { expect(true).to eq(true) } }\n"
+  end
+
+  def drop_last_target_bundle
+    path = write("bin/bundle", <<~RUBY)
+      #!#{RbConfig.ruby}
+      arguments = ARGV
+      arguments.pop if ENV["ACTIVEIMPACT_TEST_DROP_LAST_TARGET"] == "1"
+      exec #{Gem.bin_path("bundler", "bundle").dump}, *arguments
+    RUBY
+    File.chmod(0o755, path)
+    @base = commit
+  end
+
   def bundle_wrapper(after_run)
     path = write("bin/bundle", <<~SHELL)
       #!/bin/sh
@@ -83,6 +178,42 @@ RSpec.describe "RSpec receipt execution evidence" do
       expect(File.read(path)).not_to include(@root, "spec/price_spec.rb", "Price", "checks the value")
       expect(assess_receipt(path)).to include("status" => "satisfied")
     end
+  end
+
+  it "proves 255, 256, 257 and 1,383 changed specs in one run each" do
+    paths = generated_specs(1_800)
+    drop_last_target_bundle
+    command_environment = bundle_environment
+
+    Dir.mktmpdir("activeimpact-rspec-large-evidence-") do |directory|
+      [255, 256, 257, 1_383].each do |count|
+        paths.take(count).each_with_index { |path, index| write(path, generated_spec(index, marker: count)) }
+        path = receipt_path(directory).sub("receipt.json", "receipt-#{count}.json")
+        output, error, status = verify_receipt(path, env: command_environment)
+        saved = receipt(path)
+        execution = saved.dig("rspec", "execution")
+
+        expect(status).to be_success, output + error
+        expect(saved.dig("targets", "count")).to eq(count)
+        expect(execution).to include("status" => "complete", "complete" => true, "dry_run" => false)
+        expect(execution.fetch("files_to_run").size).to eq(count)
+        expect(execution.fetch("targets")).to all(include("defined" => 1, "started" => 1, "passed" => 1))
+        expect(File.size(path)).to be < ActiveImpact::Verification::RSpecExecutionEvidence.max_bytes + 65_536
+        expect(File.read(path)).not_to include(@root)
+        expect(assess_receipt(path, env: command_environment)).to include("status" => "satisfied")
+        prove_large_selection_requires_the_last_target(directory, command_environment) if count == 1_383
+      end
+    end
+  end
+
+  def prove_large_selection_requires_the_last_target(directory, environment)
+    dropped_environment = environment.merge("ACTIVEIMPACT_TEST_DROP_LAST_TARGET" => "1")
+    path = receipt_path(directory).sub("receipt.json", "receipt-missing-last.json")
+    _output, error, status = verify_receipt(path, env: dropped_environment)
+
+    expect(status).to be_success, error
+    expect(receipt(path).dig("rspec", "execution")).to include("status" => "unavailable", "reason" => "malformed")
+    expect(assess_receipt(path, env: dropped_environment).dig("evidence", "receipt", "status")).to eq("insufficient")
   end
 
   it "rejects a real failing example with complete execution evidence" do

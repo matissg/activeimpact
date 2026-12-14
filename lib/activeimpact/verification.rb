@@ -59,6 +59,7 @@ module ActiveImpact
       root = File.realpath(@changes.root)
       invalid = targets.reject { |path| safe_target?(root, path) }
       raise ArgumentError, "RSpec targets no longer point to regular project spec files: #{invalid.join(", ")}" if invalid.any?
+      raise ArgumentError, "ActiveImpact bounds this RSpec invocation to #{Verification::RSpecExecutionEvidence.max_targets} selected specs or #{Verification::RSpecExecutionEvidence.max_argument_bytes} path bytes; reduce scope or use full-suite trusted host evidence." if Verification::RSpecExecutionEvidence.limit_reason(targets)
       @execution_capture = Verification::RSpecExecutionEvidence.new(root: root, targets: targets) if @receipt
       arguments = @execution_capture&.arguments || []
       environment = coverage_environment(root, targets).merge(@execution_capture&.environment || {})

@@ -8,15 +8,18 @@ require "tmpdir"
 module ActiveImpact
   class Verification
     class RSpecExecutionEvidence
-      MAX_BYTES = 65_536
-      MAX_TARGETS = 256
+      MAX_BYTES = 1_048_576
+      MAX_TARGETS = 4_096
+      MAX_ARGUMENT_BYTES = 65_536
+      MAX_MANIFEST_BYTES = (MAX_TARGETS * 67) + 2
       PROOF_FIELDS = %w[complete dry_run files_to_run schema_version status targets].freeze
       TARGET_FIELDS = %w[defined failed passed pending sha256 started].freeze
 
       Target = Data.define(:sha256, :defined_count, :started, :passed, :failed, :pending) do
         def to_h = {sha256: sha256, defined: defined_count, started: started, passed: passed, failed: failed, pending: pending}
       end
-      private_constant :MAX_BYTES, :MAX_TARGETS, :PROOF_FIELDS, :TARGET_FIELDS, :Target
+      private_constant :MAX_BYTES, :MAX_TARGETS, :MAX_ARGUMENT_BYTES, :MAX_MANIFEST_BYTES,
+        :PROOF_FIELDS, :TARGET_FIELDS, :Target
 
       Proof = Data.define(:status, :reason, :dry_run, :files_to_run, :targets) do
         def to_h
@@ -37,6 +40,13 @@ module ActiveImpact
       def self.unavailable(reason) = Proof.new(:unavailable, reason, nil, [], [])
       def self.max_bytes = MAX_BYTES
       def self.max_targets = MAX_TARGETS
+      def self.max_argument_bytes = MAX_ARGUMENT_BYTES
+      def self.max_manifest_bytes = MAX_MANIFEST_BYTES
+
+      def self.limit_reason(targets)
+        return :target_limit if targets.size > MAX_TARGETS
+        :argument_limit if targets.sum(&:bytesize) > MAX_ARGUMENT_BYTES
+      end
 
       def self.valid_target_list?(targets, files_to_run)
         targets.is_a?(Array) && targets.size <= max_targets && valid_digest_list?(files_to_run) &&
@@ -49,8 +59,7 @@ module ActiveImpact
 
       def self.valid_target?(target)
         target.is_a?(Hash) && target.keys.all?(String) && target.keys.sort == TARGET_FIELDS.sort && digest?(target["sha256"]) &&
-          %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } &&
-          target["started"] <= target["defined"] &&
+          %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } && target["started"] <= target["defined"] &&
           target["passed"] + target["failed"] + target["pending"] <= target["started"]
       end
 
@@ -66,10 +75,10 @@ module ActiveImpact
 
       def initialize(root:, targets:)
         @root = File.realpath(root)
-        digests = targets.map { |path| digest_path(path) }
-        @reason = :target_mismatch if digests.any?(&:nil?)
+        @reason = self.class.limit_reason(targets)
+        digests = @reason ? [] : targets.map { |path| digest_path(path) }
+        @reason ||= :target_mismatch if digests.any?(&:nil?)
         @target_digests = digests.compact.sort_by(&:b)
-        @reason ||= :target_limit if @target_digests.size > MAX_TARGETS
         create_directory unless @reason
       rescue ArgumentError, SystemCallError
         @reason = :temporary_storage_unavailable
@@ -83,14 +92,14 @@ module ActiveImpact
       def environment
         return {} unless @path
         {"ACTIVEIMPACT_RSPEC_EVIDENCE_PATH" => @path,
-         "ACTIVEIMPACT_RSPEC_TARGET_DIGESTS" => JSON.generate(@target_digests)}
+         "ACTIVEIMPACT_RSPEC_TARGET_MANIFEST_PATH" => @manifest_path}
       end
 
       def read
         return self.class.unavailable(@reason || :missing) unless @path
         payload = read_payload
         return self.class.unavailable(:malformed) unless valid_shape?(payload)
-        return self.class.unavailable(:mismatch) unless matching_targets?(payload)
+        return self.class.unavailable(:mismatch) unless payload["files_to_run"] == @target_digests
         proof(payload)
       rescue Errno::ENOENT
         self.class.unavailable(:missing)
@@ -109,6 +118,16 @@ module ActiveImpact
           @reason = :temporary_storage_unavailable
         else
           @path = File.join(@directory, "evidence.json")
+          @manifest_path = File.join(@directory, "targets.json")
+          write_target_manifest
+        end
+      end
+
+      def write_target_manifest
+        File.open(@manifest_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |file|
+          file.write(JSON.generate(@target_digests))
+          file.flush
+          file.fsync
         end
       end
 
@@ -136,11 +155,6 @@ module ActiveImpact
           self.class.valid_target_list?(payload["targets"], payload["files_to_run"])
       end
 
-      def matching_targets?(payload)
-        payload["files_to_run"] == @target_digests &&
-          payload["targets"].map { |target| target["sha256"] } == @target_digests
-      end
-
       def proof(payload)
         targets = payload["targets"].map do |target|
           Target.new(*target.values_at("sha256", "defined", "started", "passed", "failed", "pending"))
@@ -160,7 +174,7 @@ module ActiveImpact
 
       def cleanup
         FileUtils.remove_entry(@directory) if @directory && File.exist?(@directory)
-        @directory = @path = nil
+        @directory = @path = @manifest_path = nil
       rescue SystemCallError
         nil
       end

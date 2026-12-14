@@ -515,6 +515,14 @@ readable, but they lack execution proof and cannot satisfy verification. Run
 `verify --receipt NEW_PATH` to write schema 2; choose a fresh path because
 existing receipts are never overwritten.
 
+Execution proof is bounded to 4,096 selected specs and 65,536 bytes of selected
+spec paths per RSpec invocation. Target digests travel through an owner-only
+temporary manifest instead of an environment value. Per-run proof reads are
+capped at 1 MiB, and receipt reads at 1 MiB plus 64 KiB of record metadata.
+Above either selection bound, `verify` refuses to start RSpec and reports the
+bound; reduce the change scope or use a full-suite result with trusted host
+evidence.
+
 Each hook and RSpec status is `passed`, `failed`, `interrupted` or `skipped`.
 The overall result is `passed`, `failed`, `interrupted`, `stale`, `unknown` or
 `skipped`. A failed quality or preparation hook prevents RSpec. An empty plan
