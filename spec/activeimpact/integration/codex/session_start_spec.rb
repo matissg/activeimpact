@@ -149,6 +149,66 @@ RSpec.describe ActiveImpact::Integration::Codex::SessionStart do
     expect(File.read(path)).to eq(contents)
   end
 
+  it "falls back on malformed pending actions without changing the saved state" do
+    invoke(event)
+    path = state_files.fetch(0)
+    original = JSON.parse(File.read(path))
+    invalid_actions = [nil, false, 42, "actions", {}, [nil]]
+
+    invalid_actions.each do |actions|
+      saved = original.merge("pending_actions" => actions)
+      set_pending_turn(saved) if actions.is_a?(Array)
+      contents = JSON.generate(saved)
+      File.write(path, contents)
+
+      %w[resume compact].each do |source|
+        status, output = invoke(event(source: source))
+        expect(status).to eq(0)
+        expect(output).to eq("systemMessage" => "ActiveImpact session state is unavailable or corrupt; the original baseline was not replaced.")
+        expect(File.read(path)).to eq(contents)
+      end
+    end
+  end
+
+  it "recovers valid empty and populated action arrays without changing state" do
+    invoke(event)
+    path = state_files.fetch(0)
+    saved = JSON.parse(File.read(path))
+    expect(invoke(event(source: "resume"))).to eq([0, nil])
+    action = {"id" => "ai-missing_verification-#{"a" * 16}", "reason" => "missing_verification",
+              "decision" => "block", "severity" => "error", "location" => nil,
+              "instruction" => "Run the verification required by the current recommendation before accepting this change.",
+              "next_check" => "run_full_suite", "evidence_reference" => nil}
+    populated = saved.merge("pending_actions" => [action])
+    set_pending_turn(populated)
+    contents = JSON.generate(populated)
+    File.write(path, contents)
+
+    %w[resume compact].each do |source|
+      status, output = invoke(event(source: source))
+      context = output.dig("hookSpecificOutput", "additionalContext")
+      expect(status).to eq(0)
+      expect(JSON.parse(context.split("\n", 2).last)).to eq([action])
+      expect(File.read(path)).to eq(contents)
+    end
+  end
+
+  it "rejects pending actions whose turn digest differs from the active turn" do
+    invoke(event)
+    path = state_files.fetch(0)
+    saved = JSON.parse(File.read(path)).merge("pending_actions" => [{"invalid" => true}])
+    saved["active_turn_digest"] = "a" * 64
+    saved["pending_turn_digest"] = "b" * 64
+    contents = JSON.generate(saved)
+    File.write(path, contents)
+
+    status, output = invoke(event(source: "resume"))
+
+    expect(status).to eq(0)
+    expect(output).to eq("systemMessage" => "ActiveImpact session state is unavailable or corrupt; the original baseline was not replaced.")
+    expect(File.read(path)).to eq(contents)
+  end
+
   it "rejects oversized, linked, and non-private state files" do
     invalidators = {
       oversized: ->(path, _root) {
@@ -214,5 +274,11 @@ RSpec.describe ActiveImpact::Integration::Codex::SessionStart do
   def git_at(root, *args)
     _output, error, status = Open3.capture3("git", *args, chdir: root)
     raise error unless status.success?
+  end
+
+  def set_pending_turn(state)
+    digest = Digest::SHA256.hexdigest("saved-turn")
+    state["active_turn_digest"] = digest
+    state["pending_turn_digest"] = digest
   end
 end

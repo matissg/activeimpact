@@ -33,8 +33,10 @@ module ActiveImpact
 
         def self.valid_turns?(state)
           active, pending = state.values_at("active_turn_digest", "pending_turn_digest")
+          actions = state["pending_actions"]
+          return false unless actions.is_a?(Array)
           return false unless [active, pending].all? { |value| value.nil? || digest?(value) }
-          return false unless pending.nil? == state["pending_actions"].empty?
+          return false unless pending.nil? == actions.empty?
           pending.nil? || pending == active
         end
 

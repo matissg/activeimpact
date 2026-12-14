@@ -64,6 +64,7 @@ RSpec.describe "ActiveImpact Codex gem installation" do
       "policy_digest" => correction_state.fetch("policy_digest"), "active_turn_digest" => nil,
       "pending_turn_digest" => nil, "pending_actions" => [])
     expect_recovery("correction-session", [], "resume")
+    expect_corrupt_recovery("correction-session")
     expect(consumer.gem_specs.filter_map { |state| state["attempt_count"] }.sort).to eq([1, 1, 1, 1, 1, 1])
   end
 
@@ -198,6 +199,17 @@ RSpec.describe "ActiveImpact Codex gem installation" do
       context = JSON.parse(output).dig("hookSpecificOutput", "additionalContext")
       expect(JSON.parse(context.split("\n", 2).last)).to eq(actions)
     end
+  end
+
+  def expect_corrupt_recovery(session)
+    path = session_state_path(session)
+    saved = JSON.parse(File.read(path)).merge("pending_actions" => nil)
+    contents = JSON.generate(saved)
+    File.write(path, contents)
+    output, error, status = consumer.hook("SessionStart", session, source: "resume")
+
+    expect([status.exitstatus, error, output]).to eq([0, "", "#{JSON.generate(systemMessage: "ActiveImpact session state is unavailable or corrupt; the original baseline was not replaced.")}\n"])
+    expect(File.read(path)).to eq(contents)
   end
 
   def expect_missing_gem_fallbacks(fallbacks)
