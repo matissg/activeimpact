@@ -244,13 +244,51 @@ distinguishing relevant, global and other diagnostics.
 step summary. Use either `--format markdown` or `--json`; the CLI rejects both
 at once. Existing `impact --json` and `verify --impact` remain supported.
 
-```yaml
-- name: Summarize change impact
-  run: bundle exec activeimpact impact --base origin/main --explain --format markdown >> "$GITHUB_STEP_SUMMARY"
-```
+The repository workflow has a separate read-only `ActiveImpact read-only review`
+job for pull requests. It checks out the pull request source with full history,
+then checks out the analyzer and policy at the pull request's exact base commit.
+Only that trusted checkout supplies the CLI and dependencies. The workflow
+validates the bounded review report and prints counts, the test recommendation,
+and allowlisted finding codes and severities; it never prints review paths.
+The job has `contents: read`, uses no secrets, runs no pull request scripts,
+posts no comments, and writes a bounded summary to the Actions step summary.
+Fork pull requests use the same path. The existing Ruby matrix and its checks
+remain in place; only the matrix executes the pull request's tests.
 
-This writes only to the workflow step summary; it does not post a comment or
-require repository write permissions.
+The summary separates tool failures from policy outcomes, lists changed scope
+and bounded finding examples, shows the recommended test scope and omissions, and
+states that the suggested tests were not run by the static job. Advisory review
+findings do not add a failure gate. Size policy failures and analyzer failures
+fail the read-only job. Repository branch protection is unchanged: require this
+job explicitly if its results should be a merge requirement. Removing this job
+rolls back the extra summary without removing the existing Ruby matrix checks.
+
+To reproduce the static findings locally, run from the project root and set
+`BASE_SHA` to the pull request target's commit. This command uses the same
+trusted analyzer and inputs as the static job. It prints paths in the local
+report; the Actions summary intentionally omits them:
+
+```sh
+set -euo pipefail
+BASE_SHA="${BASE_SHA:-$(git rev-parse origin/main)}"
+TRUSTED_DIR="$(mktemp -d)"
+trap 'git worktree remove --force "$TRUSTED_DIR"' EXIT
+git worktree add --detach "$TRUSTED_DIR" "$BASE_SHA"
+(
+  cd "$TRUSTED_DIR"
+  BUNDLE_GEMFILE="$TRUSTED_DIR/Gemfile" \
+    BUNDLE_PATH="$TRUSTED_DIR/vendor/bundle" bundle install
+)
+export BUNDLE_GEMFILE="$TRUSTED_DIR/Gemfile"
+export BUNDLE_PATH="$TRUSTED_DIR/vendor/bundle"
+set +e
+bundle exec ruby -I"$TRUSTED_DIR/lib" "$TRUSTED_DIR/exe/activeimpact" \
+  review --base "$BASE_SHA" --trusted-policy --json --summary
+REVIEW_STATUS=$?
+set -e
+printf 'Review exit status: %s\n' "$REVIEW_STATUS"
+exit "$REVIEW_STATUS"
+```
 
 ### Size rules
 
