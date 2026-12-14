@@ -169,7 +169,11 @@ module ActiveImpactParallelRSpec::Report
     status = worker.fetch("status")
     report = read_report(worker.fetch("report"), error)
     report_valid = report && valid_examples?(report, report["examples"], files)
-    examples.concat(report.fetch("examples")) if report_valid
+    if report_valid
+      examples.concat(report.fetch("examples"))
+      report.fetch("examples").select { |example| example["status"] == "failed" }
+        .each { |example| print_failure(worker, example, error) }
+    end
     report_error(worker, error) unless status&.success?
     error.puts "Worker #{worker.fetch("index") + 1} reported failing examples." if report_valid && report.dig("summary", "failure_count").positive?
     status&.success? && report_valid && report.dig("summary", "failure_count").zero?
@@ -207,6 +211,17 @@ module ActiveImpactParallelRSpec::Report
     end
     error.puts "Worker #{worker.fetch("index") + 1} failed (#{outcome})."
     false
+  end
+
+  def self.print_failure(worker, example, error)
+    exception = example["exception"]
+    detail = if exception.is_a?(Hash)
+      message = exception.fetch("message", "").to_s.lines.first.to_s.chomp[0, 300]
+      [exception["class"], message].compact.join(": ")
+    else
+      "example failed"
+    end
+    error.puts "Worker #{worker.fetch("index") + 1}: #{example.fetch("id")} — #{detail}"
   end
 
   def self.print_logs(worker, output, error)

@@ -52,7 +52,7 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
       status = described_class.new(root: root, output: output, error: error).run
 
       expect(status).to eq(1)
-      expect(error.string).to include("Worker", "fixture failure")
+      expect(error.string).to include("Worker", "fixture failure", "spec/failure_spec.rb")
       expect(worktrees(root)).to eq(1)
     end
   end
@@ -125,10 +125,16 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
       arguments = ARGV
       report = arguments.fetch(arguments.index("--out") + 1)
       files = arguments.grep(/\\Aspec\\/.*_spec\\.rb\\z/)
-      examples = files.map { |file| {"id" => "./\#{file}[1:1]", "file_path" => "./\#{file}", "status" => "passed"} }
+      failing = ENV["ACTIVEIMPACT_PARALLEL_TEST_MODE"] == "fail" && files.include?("spec/failure_spec.rb")
+      examples = files.map do |file|
+        failed = failing && file == "spec/failure_spec.rb"
+        {"id" => "./\#{file}[1:1]", "file_path" => "./\#{file}", "status" => failed ? "failed" : "passed",
+         "exception" => failed ? {"class" => "FakeError", "message" => "fixture failure"} : nil}
+      end
       log = "\#{ENV.fetch("ACTIVEIMPACT_PARALLEL_TEST_LOG")}-\#{Process.pid}.json"
       File.write(log, JSON.generate("cwd" => Dir.pwd, "tmpdir" => ENV.fetch("TMPDIR"), "pid" => Process.pid))
-      File.write(report, JSON.generate("summary" => {"example_count" => examples.size, "failure_count" => 0}, "examples" => examples))
+      failures = examples.count { |example| example["status"] == "failed" }
+      File.write(report, JSON.generate("summary" => {"example_count" => examples.size, "failure_count" => failures}, "examples" => examples))
       if ENV["ACTIVEIMPACT_PARALLEL_TEST_MODE"] == "fail" && files.include?("spec/failure_spec.rb")
         warn "fixture failure"
         exit 9
