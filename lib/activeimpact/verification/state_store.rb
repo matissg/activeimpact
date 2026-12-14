@@ -10,6 +10,7 @@ require_relative "../project_files"
 module ActiveImpact
   class Verification::StateStore
     SCHEMA_VERSION = 1
+    private_constant :SCHEMA_VERSION
     attr_reader :path
 
     def initialize(project_id, worktree_id, root:)

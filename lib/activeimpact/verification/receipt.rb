@@ -8,6 +8,7 @@ module ActiveImpact
   class Verification
     class Receipt
       SCHEMA_VERSION = 1
+      private_constant :SCHEMA_VERSION
       attr_reader :path
 
       def initialize(path, root:)

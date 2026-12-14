@@ -166,7 +166,7 @@ module ActiveImpact
     def sort_key(row)
       location = row[:location] || {}
       [CorrectiveFeedbackRule::SEVERITIES.index(row[:severity]), location[:path].to_s,
-       location[:line] || 0, row[:code]]
+        location[:line] || 0, row[:code]]
     end
 
     def result_for(findings, complete, worktree_status)

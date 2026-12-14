@@ -5,6 +5,7 @@ require_relative "spec_inventory"
 module ActiveImpact
   class Verification::SpecPlan
     SCHEMA_VERSION = 1
+    private_constant :SCHEMA_VERSION
     attr_reader :targets, :unmapped, :mappings, :direct_targets, :additional_targets,
       :fallback_causes, :unsupported, :exclusions, :eligible_spec_count
 

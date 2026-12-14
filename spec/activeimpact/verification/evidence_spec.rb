@@ -217,7 +217,7 @@ RSpec.describe "verification evidence" do
       expect(assess(linked).fetch("reason_codes")).to include("malformed_receipt")
 
       oversized = File.join(directory, "oversized.json")
-      File.write(oversized, "x" * (ActiveImpact::Verification::ReceiptReader::MAX_BYTES + 1))
+      File.write(oversized, "x" * 65_537)
       expect(assess(oversized).fetch("reason_codes")).to include("malformed_receipt")
     end
   end

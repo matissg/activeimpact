@@ -6,6 +6,7 @@ require_relative "../verification"
 module ActiveImpact
   class Verification::Scope
     HELPERS = %w[spec/spec_helper.rb spec/rails_helper.rb spec_helper.rb rails_helper.rb].freeze
+    private_constant :HELPERS
 
     def initialize(root:, paths:, previous_paths: paths, previous_options: nil)
       @root = File.realpath(root)

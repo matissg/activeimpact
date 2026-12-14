@@ -16,6 +16,7 @@ module ActiveImpact
         super
       end
     end
+    private_constant :MAX_BYTES, :ROOT_FIELDS, :IDENTITY_FIELDS, :UniqueHash
 
     def self.read(path)
       new(path).read

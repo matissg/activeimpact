@@ -10,6 +10,7 @@ module ActiveImpact
     CHUNK_SIZE = 65_536
     Observation = Data.define(:schema_version, :complete, :content_digest, :inputs_digest, :context_digest,
       :identity_digest, :project_id, :worktree_id, :base, :head, :analyzer_version, :file_count, :deleted_count, :unknown_count)
+    private_constant :CHUNK_SIZE, :Observation
 
     attr_reader :project_id, :worktree_id
 

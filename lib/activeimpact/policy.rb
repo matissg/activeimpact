@@ -11,6 +11,7 @@ module ActiveImpact
     MAX_BYTES = 16_384
     MAX_LIMIT = 1_000
     LIMIT_FIELDS = {"method" => :method_limit, "type" => :type_limit}.freeze
+    private_constant :DEFAULT_PATH, :DEFAULT_LIMITS, :MAX_BYTES, :MAX_LIMIT, :LIMIT_FIELDS
 
     attr_reader :limits, :uncertain_references, :path, :source_digest, :source_present
 
