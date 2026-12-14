@@ -88,7 +88,7 @@ module ActiveImpact
         def write_context(state, base)
           receipt = state.receipt_path
           return fallback(FALLBACK) unless receipt
-          context = "ActiveImpact implementation scope is limited to this turn. Run verify with --base #{base} --trusted-policy --receipt #{receipt}"
+          context = "ActiveImpact implementation scope is limited to this turn. Run verify with --impact --base #{base} --trusted-policy --receipt #{receipt}"
           return fallback(FALLBACK) unless safe_context?(context)
           HookOutput.write(@output, {hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: context}})
         end

@@ -521,7 +521,8 @@ records RSpec as skipped. If the selected inputs change during execution, the
 receipt is stale and verify exits unsuccessfully.
 
 ```sh
-bundle exec activeimpact verify --impact --receipt /tmp/activeimpact-verify.json
+bundle exec activeimpact verify --impact --base main --trusted-policy \
+  --receipt /tmp/activeimpact-verify.json
 ```
 
 CLI success returns exit status `0`; invalid input and analysis errors return
@@ -536,7 +537,8 @@ Use `evidence` after a change to check whether a saved receipt still covers the
 current revision, inputs, target set, policy and recommendation:
 
 ```sh
-bundle exec activeimpact evidence --base main --receipt /tmp/activeimpact-verify.json --json
+bundle exec activeimpact evidence --impact --base main --trusted-policy \
+  --receipt /tmp/activeimpact-verify.json --json
 ```
 
 The command reuses `SpecPlan` and `Verification::Scope`; it preserves all

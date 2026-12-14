@@ -10,6 +10,7 @@ require_relative "verification/worktree_fingerprint"
 module ActiveImpact
   class Review
     EXIT_CODES = {"clean" => 0, "review_required" => 2, "policy_failure" => 3, "analysis_failure" => 4}.freeze
+    attr_reader :plan, :scope, :recommendation
 
     def self.failure(changes: nil)
       finding = {code: "analysis_failure", severity: "error", location: nil, evidence: {},

@@ -8,10 +8,10 @@ require_relative "receipt_evidence"
 module ActiveImpact
   class Verification::Evidence
     def initialize(changes:, plan:, scope:, size:, fingerprint_policy:, impact: false, receipt_path: nil,
-      trusted_host_adapter: nil, hooks: {}, coverage: false)
+      trusted_host_adapter: nil, hooks: {}, coverage: false, recommendation: nil)
       @changes, @plan, @scope, @size = changes, plan, scope, size
       @receipt_path, @host_adapter = receipt_path, trusted_host_adapter
-      @recommendation = plan.recommendation(scope.to_h)
+      @recommendation = recommendation || plan.recommendation(scope.to_h)
       @fingerprint = Verification::WorktreeFingerprint.new(changes, targets: plan.targets,
         options: {coverage: coverage, impact: impact}, policy: fingerprint_policy, hooks: hooks)
       @observation = @fingerprint.capture

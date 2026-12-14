@@ -49,7 +49,7 @@ RSpec.describe "Codex one-retry Stop adapter" do
     expect(status).to eq(0)
     result = JSON.parse(output)
     context = result.dig("hookSpecificOutput", "additionalContext")
-    match = context.match(/--base ([0-9a-f]{40,64}) --trusted-policy --receipt (.+)\z/)
+    match = context.match(/--impact --base ([0-9a-f]{40,64}) --trusted-policy --receipt (.+)\z/)
     match.captures
   end
 
@@ -58,9 +58,12 @@ RSpec.describe "Codex one-retry Stop adapter" do
       event("Stop", stop_hook_active: active, last_assistant_message: nil, **fields)).last
   end
 
-  def verify_receipt(base, path)
+  def verify_receipt(base, path, impact: true)
+    args = ["verify"]
+    args << "--impact" if impact
+    args.concat(["--base", base, "--trusted-policy", "--receipt", path])
     Bundler.with_unbundled_env do
-      cli("verify", "--base", base, "--trusted-policy", "--receipt", path,
+      cli(*args,
         env: {"PATH" => ENV.fetch("PATH"), "BUNDLE_GEMFILE" => File.expand_path("../../../../Gemfile", __dir__)})
     end
   end
@@ -74,6 +77,26 @@ RSpec.describe "Codex one-retry Stop adapter" do
         it { expect(Item.call).to eq(true) }
       end
     SPEC
+  end
+
+  def write_price_cart_fixture
+    write("lib/price.rb", "module Price; def self.v; 1; end; end\n")
+    write("lib/cart.rb", "require_relative \"price\"\nmodule Cart; def self.total; Price.v * 2; end; end\n")
+    write("spec/price_spec.rb", <<~SPEC)
+      require_relative "../lib/price"
+
+      RSpec.describe Price do
+        it { expect(Price.v).to be_positive }
+      end
+    SPEC
+    write("spec/cart_spec.rb", <<~SPEC)
+      require_relative "../lib/cart"
+
+      RSpec.describe Cart do
+        it { expect(Cart.total).to eq(2) }
+      end
+    SPEC
+    commit
   end
 
   def correction_receipt(reason)
@@ -156,6 +179,63 @@ RSpec.describe "Codex one-retry Stop adapter" do
     expect(receipt).not_to eq(next_receipt)
     expect(malformed.keys).to eq(["systemMessage"])
     expect(malformed.fetch("systemMessage")).to include("no continuation was requested")
+  end
+
+  it "does not clear a caller-dependent task with a direct-only passing receipt" do
+    base = write_price_cart_fixture
+    scope_base, receipt = start_task
+    expect(scope_base).to eq(base)
+    write("lib/price.rb", "module Price; def self.v; 2; end; end\n")
+
+    impact, error, impact_status = cli("impact", "--base", base, "--json", "--explain")
+    review, review_error, review_status = cli("review", "--base", base, "--trusted-policy", "--json")
+    direct_output, direct_error, direct_status = verify_receipt(base, receipt, impact: false)
+    direct_evidence, evidence_error, evidence_status = cli("evidence", "--base", base, "--trusted-policy",
+      "--receipt", receipt, "--json")
+    stop = stop_output
+    impact_report = JSON.parse(impact)
+    review_report = JSON.parse(review)
+
+    expect(impact_status).to be_success, error
+    expect(impact_report.fetch("targets")).to contain_exactly("spec/cart_spec.rb", "spec/price_spec.rb")
+    expect(review_status).to be_success, review_error
+    expect(review_report.dig("verification", "selected_targets")).to eq(2)
+    expect(direct_status).to be_success, direct_output + direct_error
+    expect(evidence_status).to be_success, evidence_error
+    expect(JSON.parse(direct_evidence).fetch("status")).to eq("satisfied")
+    expect(JSON.parse(stop).fetch("systemMessage")).to include("no continuation was requested")
+    states = Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/tasks/*.json")).map { |path| JSON.parse(File.read(path)) }
+    expect(states).to include(include("reason" => "evidence_unavailable"))
+    expect(states.none? { |state| state.key?("attempt_count") }).to be(true)
+  end
+
+  it "uses caller-aware selection for the first run, one correction and its retry" do
+    base = write_price_cart_fixture
+    scope_base, receipt = start_task
+    expect(scope_base).to eq(base)
+    write("lib/price.rb", "module Price; def self.v; 2; end; end\n")
+
+    first_output, first_error, first_status = verify_receipt(base, receipt)
+    failed_targets = JSON.parse(File.read(receipt)).dig("rspec", "execution", "targets")
+    expect(ActiveImpact::Verification::SpecPlan).to receive(:new).twice.and_call_original
+    first = JSON.parse(stop_output)
+    retry_receipt = correction_receipt(first.fetch("reason"))
+    write("spec/cart_spec.rb", File.read(File.join(@root, "spec/cart_spec.rb")).sub("eq(2)", "eq(4)"))
+    retry_output, retry_error, retry_status = verify_receipt(base, retry_receipt)
+    evidence, evidence_error, evidence_status = cli("evidence", "--impact", "--base", base, "--trusted-policy",
+      "--receipt", retry_receipt, "--json")
+
+    expect(first_status.exitstatus).to eq(1), first_output + first_error
+    expect(failed_targets.size).to eq(2)
+    expect(failed_targets).to include(include("passed" => 1, "failed" => 0), include("passed" => 0, "failed" => 1))
+    expect(first.fetch("decision")).to eq("block")
+    expect(first.fetch("reason")).to include("--impact --base #{base} --trusted-policy --receipt #{retry_receipt}")
+    states = Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/tasks/*.json")).map { |path| JSON.parse(File.read(path)) }
+    expect(states.select { |state| state.key?("attempt_count") }.map { |state| state.fetch("attempt_count") }).to eq([1])
+    expect(retry_status).to be_success, retry_output + retry_error
+    expect(evidence_status).to be_success, evidence_error
+    expect(JSON.parse(evidence).fetch("status")).to eq("satisfied")
+    expect(stop_output(active: true)).to eq("")
   end
 
   it "asks for one continuation on a current failing receipt and hands off unchanged failures once" do

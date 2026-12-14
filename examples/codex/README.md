@@ -59,11 +59,11 @@ message to infer task scope or authorization.
   # Replace both values with those provided in the hook context.
   base_ref='<base from hook context>'
   receipt_path='<private receipt path from hook context>'
-  activeimpact verify --base "$base_ref" --trusted-policy --receipt "$receipt_path"
+  activeimpact verify --impact --base "$base_ref" --trusted-policy --receipt "$receipt_path"
   ```
 
-  The first path is fresh; after a continuation the fixed reason gives a
-  separate receipt path for the one correction run.
+  Keep those options and the captured base for the retry. After a continuation,
+  the fixed reason gives a fresh receipt path for the one correction run.
 - `Stop` checks the current diff, ActiveImpact review, and matching O2 receipt.
   It asks for one correction only for a current `size_growth` finding or a
   current failing receipt. Missing, stale, malformed, conflicting, or

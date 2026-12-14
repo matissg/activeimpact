@@ -49,7 +49,7 @@ module ActiveImpact
           cancellation = @task.cancellation
           return if cancellation.status == :ready
           return handoff(:evidence_unavailable) unless cancellation.status == :missing
-          reason = "ActiveImpact verified an actionable implementation blocker. Apply only this corrective feedback, then verify once with --receipt #{@task.retry_receipt_path}:\n#{JSON.generate(@outcome.feedback)}"
+          reason = "ActiveImpact verified an actionable implementation blocker. Apply only this corrective feedback, then verify once with --impact --base #{@scope.fetch("base")} --trusted-policy --receipt #{@task.retry_receipt_path}:\n#{JSON.generate(@outcome.feedback)}"
           return handoff(:evidence_unavailable) if reason.bytesize > MAX_REASON_BYTES
           {decision: "block", reason: reason}
         end
