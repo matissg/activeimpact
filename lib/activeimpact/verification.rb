@@ -8,6 +8,7 @@ module ActiveImpact
     require_relative "verification/state_store"
     require_relative "verification/receipt"
     require_relative "verification/evidence"
+    require_relative "verification/rspec_execution_evidence"
 
     def initialize(changes, plan, quality: nil, prepare: nil, coverage: false, impact: false, fingerprint_policy: nil,
       size_outcome: {status: "passed"}, recommendation: {action: "unknown", reason_codes: []}, receipt: nil)
@@ -28,18 +29,14 @@ module ActiveImpact
     end
 
     def run
-      status = run_for_cli
-      exit(status) unless status.zero?
-    end
-
-    def run_for_cli
       start = @fingerprint.capture
       save_state(status: "running", start: start.to_h)
       handle_run
       finish_run(start)
       raise @run_error if @run_error && !@receipt
       warn @run_error.message if @run_error
-      exit_status
+      status = exit_status
+      exit(status) unless status.zero?
     end
 
     private
@@ -62,7 +59,12 @@ module ActiveImpact
       root = File.realpath(@changes.root)
       invalid = targets.reject { |path| safe_target?(root, path) }
       raise ArgumentError, "RSpec targets no longer point to regular project spec files: #{invalid.join(", ")}" if invalid.any?
-      run_step(:rspec, "bundle", "exec", "rspec", *targets, env: coverage_environment(root, targets))
+      @execution_capture = Verification::RSpecExecutionEvidence.new(root: root, targets: targets) if @receipt
+      arguments = @execution_capture&.arguments || []
+      environment = coverage_environment(root, targets).merge(@execution_capture&.environment || {})
+      run_step(:rspec, "bundle", "exec", "rspec", *arguments, *targets, env: environment)
+    ensure
+      @execution_proof = @execution_capture.read if @execution_capture
     end
 
     def handle_run
@@ -119,16 +121,12 @@ module ActiveImpact
 
     def write_receipt(start, finish)
       return unless @receipt
-      @receipt.write(receipt_payload(start, finish))
+      @receipt.write(@receipt.payload(start: start, finish: finish, freshness: @freshness,
+        plan: @plan, size: @size_outcome, recommendation: @recommendation,
+        steps: @steps, result: overall_result, execution: @execution_proof))
     rescue
       @receipt_write_failed = true
       warn "Could not write ActiveImpact receipt."
-    end
-
-    def receipt_payload(start, finish)
-      @receipt.payload(start: start, finish: finish, freshness: @freshness,
-        plan: @plan, size: @size_outcome, recommendation: @recommendation,
-        steps: @steps, result: overall_result)
     end
 
     def freshness(start, finish)

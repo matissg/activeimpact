@@ -3,11 +3,12 @@
 require "json"
 require "digest"
 require "tempfile"
+require_relative "rspec_execution_evidence"
 
 module ActiveImpact
   class Verification
     class Receipt
-      SCHEMA_VERSION = 1
+      SCHEMA_VERSION = 2
       private_constant :SCHEMA_VERSION
       attr_reader :path
 
@@ -37,12 +38,13 @@ module ActiveImpact
         raise ArgumentError, "Receipt destination must be new"
       end
 
-      def payload(start:, finish:, freshness:, plan:, size:, recommendation:, steps:, result:)
+      def payload(start:, finish:, freshness:, plan:, size:, recommendation:, steps:, result:, execution:)
+        execution ||= RSpecExecutionEvidence.unavailable(:not_run)
         {schema_version: SCHEMA_VERSION, command: "verify", result: result,
          identity: identity_evidence(start, finish, freshness), targets: target_evidence(plan),
          scope: {recommendation: recommendation}, size: size_evidence(size),
          hooks: {quality: steps[:quality], preparation: steps[:preparation]},
-         rspec: steps[:rspec].merge(example_count: nil)}
+         rspec: steps[:rspec].merge(execution: execution.to_h)}
       end
 
       def self.target_digest(targets)

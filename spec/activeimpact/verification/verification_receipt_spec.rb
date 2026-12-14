@@ -41,10 +41,12 @@ RSpec.describe "verify receipts" do
       evidence = receipt_in(directory)
 
       expect(status).to be_success, output + error
+      reporter = File.expand_path("../../../lib/activeimpact/verification/rspec_execution_reporter.rb", __dir__)
       expect(File.readlines(File.join(@root, "steps"), chomp: true)).to eq([
-        "quality", "prepared", "rspec", "exec", "rspec", "spec/models/item_spec.rb", "spec/system/cart_spec.rb"
+        "quality", "prepared", "rspec", "exec", "rspec", "--require", reporter,
+        "spec/models/item_spec.rb", "spec/system/cart_spec.rb"
       ])
-      expect(evidence).to include("schema_version" => 1, "result" => "passed")
+      expect(evidence).to include("schema_version" => 2, "result" => "passed")
       expect(evidence.dig("identity", "status")).to eq("current")
       expect(evidence.dig("identity", "complete")).to be(true)
       expect(evidence.dig("targets", "count")).to eq(2)
@@ -52,7 +54,8 @@ RSpec.describe "verify receipts" do
       expect(evidence.dig("scope", "recommendation", "action")).to eq("selected_targets")
       expect(evidence.dig("hooks", "quality")).to include("status" => "passed", "exit_status" => 0)
       expect(evidence.dig("hooks", "preparation")).to include("status" => "passed", "exit_status" => 0)
-      expect(evidence.dig("rspec")).to include("status" => "passed", "exit_status" => 0, "example_count" => nil)
+      expect(evidence.dig("rspec")).to include("status" => "passed", "exit_status" => 0)
+      expect(evidence.dig("rspec", "execution")).to include("status" => "unavailable", "reason" => "missing")
       expect(File.read(File.join(directory, "receipt.json"))).not_to include(@root, "SECRET_TOKEN", "never-record-this")
       expect(output).to include("Ruby size check passed against")
       expect(output).to include("Recommended next step")

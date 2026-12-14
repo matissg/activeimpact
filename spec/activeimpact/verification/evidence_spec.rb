@@ -16,7 +16,12 @@ RSpec.describe "verification evidence" do
   def add_items(count)
     count.times do |index|
       write("app/models/item_#{index}.rb", "class Item#{index}; end\n")
-      write("spec/models/item_#{index}_spec.rb", "describe Item#{index} do; end\n")
+      write("spec/models/item_#{index}_spec.rb", <<~SPEC)
+        require_relative "../../app/models/item_#{index}"
+        RSpec.describe Item#{index} do
+          it { expect(described_class.new.call).to be(true) }
+        end
+      SPEC
     end
     commit
   end
@@ -24,22 +29,20 @@ RSpec.describe "verification evidence" do
   def change_items(count)
     count.times do |index|
       write("app/models/item_#{index}.rb", "class Item#{index}; def call; true; end; end\n")
-      write("spec/models/item_#{index}_spec.rb", "describe Item#{index} do; it { expect(true).to be(true) }; end\n")
+      write("spec/models/item_#{index}_spec.rb", <<~SPEC)
+        require_relative "../../app/models/item_#{index}"
+        RSpec.describe Item#{index} do
+          it { expect(described_class.new.call).to be(true) }
+        end
+      SPEC
     end
   end
 
   def verify_receipt(path, quality: nil, coverage: false)
-    executable = File.join(File.dirname(path), "bin", "bundle")
-    FileUtils.mkdir_p(File.dirname(executable))
-    File.write(executable, "#!/bin/sh\nexit 0\n")
-    File.chmod(0o755, executable)
-    Bundler.with_unbundled_env do
-      arguments = ["verify", "--base", @base, "--receipt", path]
-      arguments.concat(["--quality", quality]) if quality
-      arguments << "--coverage" if coverage
-      cli(*arguments,
-        env: {"PATH" => "#{File.dirname(executable)}:#{ENV.fetch("PATH")}"})
-    end
+    arguments = ["verify", "--base", @base, "--receipt", path]
+    arguments.concat(["--quality", quality]) if quality
+    arguments << "--coverage" if coverage
+    cli(*arguments, env: {"BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s})
   end
 
   def assess(path, quality: nil, coverage: false)
@@ -93,7 +96,7 @@ RSpec.describe "verification evidence" do
 
       git("checkout", "--", ".")
       write("app/models/item_19.rb", "class Item19; end\n")
-      write("spec/models/item_19_spec.rb", "describe Item19 do; end\n")
+      write("spec/models/item_19_spec.rb", "RSpec.describe \"Item19\" do; end\n")
       @base = commit
       change_items(15)
       _output, error, status = verify_receipt(File.join(directory, "below.json"))
@@ -133,7 +136,12 @@ RSpec.describe "verification evidence" do
 
   it "keeps an unmapped source visible after selected specs pass" do
     write("app/models/item.rb", "class Item; end\n")
-    write("spec/models/item_spec.rb", "describe Item do; end\n")
+    write("spec/models/item_spec.rb", <<~SPEC)
+      require_relative "../../app/models/item"
+      RSpec.describe Item do
+        it { expect(described_class.new.call).to be(true) }
+      end
+    SPEC
     @base = commit
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
     write("app/services/orphan.rb", "class Orphan; def call; true; end; end\n")
@@ -152,7 +160,7 @@ RSpec.describe "verification evidence" do
 
   it "accepts a complete trusted full run for a selected subset and rejects unrelated host inputs" do
     write("app/models/item.rb", "class Item; end\n")
-    write("spec/models/item_spec.rb", "describe Item do; end\n")
+    write("spec/models/item_spec.rb", "RSpec.describe \"Item\" do; end\n")
     @base = commit
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
 
@@ -169,7 +177,7 @@ RSpec.describe "verification evidence" do
 
   it "rejects malformed, stale, and unrelated receipts" do
     write("app/models/item.rb", "class Item; end\n")
-    write("spec/models/item_spec.rb", "describe Item do; end\n")
+    write("spec/models/item_spec.rb", "RSpec.describe \"Item\" do; end\n")
     @base = commit
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
 
@@ -203,7 +211,7 @@ RSpec.describe "verification evidence" do
 
   it "rejects linked and oversized receipt files" do
     write("app/models/item.rb", "class Item; end\n")
-    write("spec/models/item_spec.rb", "describe Item do; end\n")
+    write("spec/models/item_spec.rb", "RSpec.describe \"Item\" do; end\n")
     @base = commit
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
 
@@ -224,7 +232,12 @@ RSpec.describe "verification evidence" do
 
   it "rejects conflicting selected and full-suite results" do
     write("app/models/item.rb", "class Item; end\n")
-    write("spec/models/item_spec.rb", "describe Item do; end\n")
+    write("spec/models/item_spec.rb", <<~SPEC)
+      require_relative "../../app/models/item"
+      RSpec.describe Item do
+        it { expect(described_class.new.call).to be(true) }
+      end
+    SPEC
     @base = commit
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
 
@@ -240,7 +253,7 @@ RSpec.describe "verification evidence" do
 
   it "matches hook fingerprints without executing hook commands during assessment" do
     write("app/models/item.rb", "class Item; end\n")
-    write("spec/models/item_spec.rb", "describe Item do; end\n")
+    write("spec/models/item_spec.rb", "RSpec.describe \"Item\" do; end\n")
     @base = commit
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
 

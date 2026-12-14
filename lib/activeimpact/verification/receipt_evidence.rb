@@ -28,8 +28,12 @@ module ActiveImpact
     def assess_outcome
       @rspec_status = @payload.dig("rspec", "status")
       return result("insufficient", "verification_skipped") if skipped_without_targets?
+      return result("rejected", "receipt_not_passing") if failed_hook? || failed_before_rspec?
+      return result("insufficient", "execution_proof_unavailable") unless execution_available?
+      return result("insufficient", "execution_proof_insufficient") unless execution_proven?
       return passing_result if passing_receipt?
-      result("rejected", "receipt_not_passing")
+      return result("rejected", "receipt_not_passing") if @rspec_status == "failed"
+      result("insufficient", "execution_proof_insufficient")
     end
 
     def current_identity?
@@ -70,7 +74,41 @@ module ActiveImpact
 
     def passing_receipt?
       @payload["result"] == "passed" && @rspec_status == "passed" &&
-        @payload.dig("rspec", "exit_status") == 0 && @plan.targets.any? && hooks_passed?
+        @payload.dig("rspec", "exit_status") == 0 && passing_execution? && hooks_passed?
+    end
+
+    def execution_proven?
+      proof = @payload.dig("rspec", "execution")
+      expected = @plan.targets.map { |path| Digest::SHA256.hexdigest(path.b) }.sort_by(&:b)
+      execution_available? && !proof["dry_run"] &&
+        proof["files_to_run"] == expected && target_coverage?(proof["targets"], expected)
+    end
+
+    def execution_available?
+      proof = @payload.dig("rspec", "execution")
+      proof && proof["status"] == "complete" && proof["complete"]
+    end
+
+    def target_coverage?(targets, expected)
+      targets.is_a?(Array) && targets.map { |target| target["sha256"] } == expected &&
+        targets.all? do |target|
+          outcomes = target["passed"] + target["failed"] + target["pending"]
+          target["defined"].positive? && target["started"] == target["defined"] && outcomes == target["started"]
+        end
+    end
+
+    def passing_execution?
+      @payload.dig("rspec", "execution", "targets").all? do |target|
+        target["passed"].positive? && target["failed"].zero?
+      end
+    end
+
+    def failed_hook?
+      %w[quality preparation].any? { |name| @payload.dig("hooks", name, "status") == "failed" }
+    end
+
+    def failed_before_rspec?
+      @payload["result"] == "failed" && @rspec_status == "skipped" && @plan.targets.any?
     end
 
     def passing_result

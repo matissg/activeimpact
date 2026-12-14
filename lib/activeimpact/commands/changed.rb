@@ -38,7 +38,7 @@ module ActiveImpact
         Verification.new(changes, plan, **options[:hooks], impact: options[:impact],
           fingerprint_policy: size.except(:error), size_outcome: size,
           recommendation: plan.recommendation(scope.to_h),
-          receipt: options[:receipt] && Verification::Receipt.new(options[:receipt], root: changes.root)).run_for_cli
+          receipt: options[:receipt] && Verification::Receipt.new(options[:receipt], root: changes.root)).run
       end
 
       def run_evidence(changes, plan, options, size, scope)

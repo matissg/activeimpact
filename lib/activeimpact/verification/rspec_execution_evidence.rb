@@ -1,0 +1,159 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require "tmpdir"
+
+module ActiveImpact
+  class Verification
+    class RSpecExecutionEvidence
+      MAX_BYTES = 65_536
+      MAX_TARGETS = 256
+      PROOF_FIELDS = %w[complete dry_run files_to_run schema_version status targets].freeze
+      TARGET_FIELDS = %w[defined failed passed pending sha256 started].freeze
+
+      Target = Data.define(:sha256, :defined_count, :started, :passed, :failed, :pending) do
+        def to_h = {sha256: sha256, defined: defined_count, started: started, passed: passed, failed: failed, pending: pending}
+      end
+      private_constant :MAX_BYTES, :MAX_TARGETS, :PROOF_FIELDS, :TARGET_FIELDS, :Target
+
+      Proof = Data.define(:status, :reason, :dry_run, :files_to_run, :targets) do
+        def to_h
+          {schema_version: 1, status: status.to_s, complete: status == :complete, dry_run: dry_run,
+           reason: reason&.to_s, files_to_run: files_to_run, targets: targets.map(&:to_h)}
+        end
+      end
+      private_constant :Proof
+
+      class UniqueHash < Hash
+        def []=(key, value)
+          raise ArgumentError, "Execution evidence has a duplicate JSON key" if key?(key)
+          super
+        end
+      end
+      private_constant :UniqueHash
+
+      def self.unavailable(reason) = Proof.new(:unavailable, reason, nil, [], [])
+      def self.max_bytes = MAX_BYTES
+      def self.max_targets = MAX_TARGETS
+
+      def initialize(root:, targets:)
+        @root = File.realpath(root)
+        digests = targets.map { |path| digest_path(path) }
+        @reason = :target_mismatch if digests.any?(&:nil?)
+        @target_digests = digests.compact.sort_by(&:b)
+        @reason ||= :target_limit if @target_digests.size > MAX_TARGETS
+        create_directory unless @reason
+      rescue ArgumentError, SystemCallError
+        @reason = :temporary_storage_unavailable
+        cleanup
+      end
+
+      def arguments
+        @path ? ["--require", File.expand_path("rspec_execution_reporter.rb", __dir__)] : []
+      end
+
+      def environment
+        return {} unless @path
+        {"ACTIVEIMPACT_RSPEC_EVIDENCE_PATH" => @path,
+         "ACTIVEIMPACT_RSPEC_TARGET_DIGESTS" => JSON.generate(@target_digests)}
+      end
+
+      def read
+        return self.class.unavailable(@reason || :missing) unless @path
+        payload = read_payload
+        return self.class.unavailable(:malformed) unless valid_shape?(payload)
+        return self.class.unavailable(:mismatch) unless matching_targets?(payload)
+        proof(payload)
+      rescue Errno::ENOENT
+        self.class.unavailable(:missing)
+      rescue ArgumentError, EncodingError, JSON::ParserError, SystemCallError
+        self.class.unavailable(:malformed)
+      ensure
+        cleanup
+      end
+
+      private
+
+      def create_directory
+        @directory = Dir.mktmpdir("activeimpact-rspec-")
+        if @directory == @root || @directory.start_with?("#{@root}/")
+          cleanup
+          @reason = :temporary_storage_unavailable
+        else
+          @path = File.join(@directory, "evidence.json")
+        end
+      end
+
+      def read_payload
+        raise ArgumentError, "Safe execution evidence reads are unavailable" unless File.const_defined?(:NOFOLLOW) && File.const_defined?(:NONBLOCK)
+        before = File.lstat(@path)
+        raise ArgumentError, "Execution evidence must be a private regular file" unless before.file? && !before.symlink? && (before.mode & 0o077).zero?
+        File.open(@path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+          opened = file.stat
+          data = file.read(MAX_BYTES + 1)
+          stats = [before, opened, file.stat, File.lstat(@path)]
+          stable = stats.each_cons(2).all? do |left, right|
+            left.file? && right.file? && left.dev == right.dev && left.ino == right.ino &&
+              left.size == right.size && left.mtime == right.mtime && left.ctime == right.ctime
+          end
+          raise ArgumentError, "Execution evidence is too large or changed" unless stable && data.bytesize <= MAX_BYTES
+          JSON.parse(data, object_class: UniqueHash, max_nesting: 8)
+        end
+      end
+
+      def valid_shape?(payload)
+        exact_fields?(payload, PROOF_FIELDS) && payload["schema_version"] == 1 &&
+          payload["status"] == "complete" && payload["complete"].equal?(true) &&
+          [true, false].include?(payload["dry_run"]) &&
+          payload["files_to_run"].is_a?(Array) && payload["files_to_run"].all? { |item| digest?(item) } &&
+          payload["files_to_run"] == payload["files_to_run"].uniq.sort_by(&:b) &&
+          payload["targets"].is_a?(Array) && payload["targets"].size <= MAX_TARGETS &&
+          payload["targets"].all? do |target|
+            exact_fields?(target, TARGET_FIELDS) && digest?(target["sha256"]) &&
+              %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } &&
+              target["started"] <= target["defined"] &&
+              target["passed"] + target["failed"] + target["pending"] <= target["started"]
+          end
+      end
+
+      def matching_targets?(payload)
+        payload["files_to_run"] == @target_digests &&
+          payload["targets"].map { |target| target["sha256"] } == @target_digests
+      end
+
+      def proof(payload)
+        targets = payload["targets"].map do |target|
+          Target.new(*target.values_at("sha256", "defined", "started", "passed", "failed", "pending"))
+        end
+        Proof.new(:complete, nil, payload["dry_run"], payload["files_to_run"], targets)
+      end
+
+      def exact_fields?(value, fields)
+        value.is_a?(Hash) && value.keys.sort == fields.sort
+      end
+
+      def digest?(value)
+        value.is_a?(String) && value.match?(/\A[0-9a-f]{64}\z/)
+      end
+
+      def nonnegative?(value)
+        value.instance_of?(Integer) && value >= 0
+      end
+
+      def digest_path(path)
+        relative = File.expand_path(path, @root).delete_prefix("#{@root}/")
+        return if relative == File.expand_path(path, @root) || relative.start_with?("../")
+        Digest::SHA256.hexdigest(relative.b)
+      end
+
+      def cleanup
+        FileUtils.remove_entry(@directory) if @directory && File.exist?(@directory)
+        @directory = @path = nil
+      rescue SystemCallError
+        nil
+      end
+    end
+  end
+end

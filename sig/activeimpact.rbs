@@ -76,7 +76,6 @@ module ActiveImpact
       ?size_outcome: Hash[Symbol, untyped], ?recommendation: Hash[Symbol, untyped],
       ?receipt: _VerificationReceipt?) -> void
     def run: () -> void
-    def run_for_cli: () -> Integer
 
     class HostRequest
       attr_reader base: String

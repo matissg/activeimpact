@@ -502,9 +502,17 @@ must be a new file in an existing directory outside the analyzed project. It is
 published atomically with owner-only permissions; an existing destination is
 never replaced. The record contains versioned worktree digests, the selected
 target digest and count, the scope recommendation, the size result, hook and
-RSpec process statuses, and the overall result. It contains no target paths,
-absolute paths, command output or environment values. Example counts remain
-`null` because ActiveImpact does not infer them from RSpec text output.
+RSpec process statuses, the overall result, and structured execution evidence
+from the same RSpec subprocess. The execution evidence records per-target
+defined, started, passed, failed and pending counts, digests of the selected
+files, and whether RSpec ran in dry-run mode. It contains no target paths,
+absolute paths, example text, command output or environment values.
+
+Receipt schema 2 requires completed, non-dry execution and at least one passing
+example for every selected target. Filtered, skipped, pending-only, uncovered,
+interrupted or unavailable runs remain insufficient. Schema 1 receipts remain
+readable for migration, but they lack execution proof and cannot satisfy
+verification. Re-run `verify --receipt PATH` to replace them with schema 2.
 
 Each hook and RSpec status is `passed`, `failed`, `interrupted` or `skipped`.
 The overall result is `passed`, `failed`, `interrupted`, `stale`, `unknown` or
@@ -538,10 +546,12 @@ current base, head, worktree inputs, selected target digest, size limits,
 recommendation and verification context. Use the same `--impact`, `--quality`,
 `--prepare`, and `--coverage` options used by `verify` when matching its receipt;
 `evidence` uses hook paths only to compare fingerprints and never executes them.
-Malformed, stale, unrelated, partial or conflicting evidence
-is rejected. Evidence exits `0` when satisfied, `2` when verification or
-manual review remains, and `3` when supplied evidence is rejected. It never
-starts a configured shell command or launches a broader suite.
+Malformed, stale, unrelated or conflicting receipts are rejected. Missing,
+legacy, dry-run, filtered or incomplete execution proof is insufficient and
+cannot trigger a confirmed test failure. Evidence exits `0` when satisfied, `2`
+when verification or manual review remains, and `3` when supplied evidence is
+rejected. It never starts a configured shell command or launches a broader
+suite.
 
 | Recommendation | Evidence that can satisfy it | When evidence is missing |
 | --- | --- | --- |

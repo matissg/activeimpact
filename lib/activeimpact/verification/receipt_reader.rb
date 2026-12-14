@@ -1,14 +1,19 @@
 # frozen_string_literal: true
 
 require "json"
+require_relative "receipt"
+require_relative "rspec_execution_evidence"
 
 module ActiveImpact
   class Verification::ReceiptReader
     MAX_BYTES = 65_536
+    SUPPORTED_SCHEMA_VERSIONS = [1, 2].freeze
     ROOT_FIELDS = %w[command hooks identity result rspec schema_version scope size targets].freeze
     IDENTITY_FIELDS = %w[analyzer_version base complete content_digest context_digest deleted_count finish_complete
       head inputs_digest observed_identity_digest project_id start_complete start_identity_digest status unknown_count
       file_count worktree_id].freeze
+    EXECUTION_FIELDS = %w[complete dry_run files_to_run reason schema_version status targets].freeze
+    EXECUTION_TARGET_FIELDS = %w[defined failed passed pending sha256 started].freeze
 
     class UniqueHash < Hash
       def []=(key, value)
@@ -16,7 +21,8 @@ module ActiveImpact
         super
       end
     end
-    private_constant :MAX_BYTES, :ROOT_FIELDS, :IDENTITY_FIELDS, :UniqueHash
+    private_constant :MAX_BYTES, :SUPPORTED_SCHEMA_VERSIONS, :ROOT_FIELDS, :IDENTITY_FIELDS,
+      :EXECUTION_FIELDS, :EXECUTION_TARGET_FIELDS, :UniqueHash
 
     def self.read(path)
       new(path).read
@@ -55,7 +61,8 @@ module ActiveImpact
     end
 
     def valid_payload?(payload)
-      exact_fields?(payload, ROOT_FIELDS) && payload["schema_version"].instance_of?(Integer) && payload["schema_version"] == 1 && payload["command"] == "verify" &&
+      exact_fields?(payload, ROOT_FIELDS) && payload["schema_version"].instance_of?(Integer) &&
+        SUPPORTED_SCHEMA_VERSIONS.include?(payload["schema_version"]) && payload["command"] == "verify" &&
         %w[passed failed interrupted stale unknown skipped].include?(payload["result"]) &&
         valid_identity?(payload["identity"]) && valid_targets?(payload["targets"]) &&
         valid_scope?(payload["scope"]) && valid_size?(payload["size"]) && valid_steps?(payload)
@@ -92,8 +99,51 @@ module ActiveImpact
     def valid_steps?(payload)
       exact_fields?(payload["hooks"], %w[preparation quality]) &&
         %w[preparation quality].all? { |step| valid_step?(payload.dig("hooks", step)) } &&
-        exact_fields?(payload["rspec"], %w[example_count exit_status signal status]) &&
-        payload.dig("rspec", "example_count").nil? && valid_step?(payload["rspec"].slice("status", "exit_status", "signal"))
+        valid_rspec_step?(payload)
+    end
+
+    def valid_rspec_step?(payload)
+      rspec = payload.fetch("rspec")
+      step = rspec.slice("status", "exit_status", "signal")
+      if payload["schema_version"] == 1
+        return exact_fields?(rspec, %w[example_count exit_status signal status]) &&
+            rspec["example_count"].nil? && valid_step?(step)
+      end
+      exact_fields?(rspec, %w[execution exit_status signal status]) &&
+        valid_step?(step) && valid_execution?(rspec["execution"])
+    end
+
+    def valid_execution?(execution)
+      return false unless exact_fields?(execution, EXECUTION_FIELDS) && execution["schema_version"] == 1
+      return unavailable_execution?(execution) if execution["status"] == "unavailable"
+      execution["status"] == "complete" && execution["complete"].equal?(true) &&
+        boolean?(execution["dry_run"]) && execution["reason"].nil? && valid_execution_targets?(execution)
+    end
+
+    def unavailable_execution?(execution)
+      execution["complete"].equal?(false) && execution["dry_run"].nil? &&
+        %w[malformed missing mismatch not_run target_limit target_mismatch temporary_storage_unavailable].include?(execution["reason"]) &&
+        execution["files_to_run"] == [] && execution["targets"] == []
+    end
+
+    def valid_execution_targets?(execution)
+      files = execution["files_to_run"]
+      targets = execution["targets"]
+      digest_list?(files) && targets.is_a?(Array) &&
+        targets.size <= Verification::RSpecExecutionEvidence.max_targets &&
+        targets.all? { |target| valid_execution_target?(target) } &&
+        targets.map { |target| target["sha256"] } == files
+    end
+
+    def valid_execution_target?(target)
+      exact_fields?(target, EXECUTION_TARGET_FIELDS) && digest?(target["sha256"]) &&
+        %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } &&
+        target["started"] <= target["defined"] &&
+        target["passed"] + target["failed"] + target["pending"] <= target["started"]
+    end
+
+    def digest_list?(values)
+      values.is_a?(Array) && values.all? { |value| digest?(value) } && values == values.uniq.sort_by(&:b)
     end
 
     def valid_step?(step)
