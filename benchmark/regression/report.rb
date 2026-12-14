@@ -25,7 +25,7 @@ module ActiveImpactRegression
          selected_targets: selected_targets(result), eligible_specs: result.dig(:plan, "eligible_spec_count"),
          expected_failures: scenario.fetch("expected_failures"),
          selected_failures: result.dig(:selected, :failures), full_failures: result.dig(:full, :failures),
-         selected_mode: result.dig(:selected, :mode), false_positive_specs: false_positive_specs(result),
+         selected_mode: result.dig(:selected, :mode).to_s, false_positive_specs: false_positive_specs(result),
          unmapped: result.dig(:plan, "unmapped"), unsupported: result.dig(:plan, "unsupported")}
       end.sort_by { |row| [row[:name], row[:calibration].to_s] }
     end

@@ -67,30 +67,21 @@ module ActiveImpact
 
         def self.valid_action?(action)
           return false unless exact_fields?(action, ACTION_FIELDS)
-          reason = action["reason"]
-          return false unless reason.is_a?(String)
-          expected = CorrectiveFeedbackRule::ACTIONS.find { |key, _| key.to_s == reason }&.last ||
-            CorrectiveFeedbackRule::INSTRUCTIONS[reason]
+          reason = CorrectiveFeedbackRule::ACTION_CODES[action["reason"]]
+          expected = CorrectiveFeedbackRule::ACTIONS[reason]
           expected && action["instruction"] == expected && valid_action_metadata?(action, reason)
         end
 
         def self.valid_action_metadata?(action, reason)
-          severity = action["severity"]
-          decision = {"error" => "block", "advisory" => "review", "info" => "information"}[severity]
-          next_checks = CorrectiveFeedbackRule::NEXT_CHECKS.fetch(reason, nil)
-          next_checks = verification_checks(reason, next_checks)
-          next_checks = [next_checks] if next_checks && !next_checks.is_a?(Array)
-          decision == action["decision"] && next_checks&.include?(action["next_check"]) &&
-            action["id"].is_a?(String) && action["id"].match?(/\Aai-#{Regexp.escape(reason)}-[0-9a-f]{16}\z/) &&
+          severity = CorrectiveFeedbackRule::SEVERITY_CODES[action["severity"]]
+          decision = CorrectiveFeedbackRule::DECISIONS[severity]
+          next_checks = CorrectiveFeedbackRule::ALTERNATE_CHECKS.fetch(reason) do
+            [CorrectiveFeedbackRule::NEXT_CHECKS[reason]]
+          end
+          next_check = CorrectiveFeedbackRule::CHECK_CODES[action["next_check"]]
+          decision&.to_s == action["decision"] && next_checks&.include?(next_check) &&
+            action["id"].is_a?(String) && action["id"].match?(/\Aai-#{Regexp.escape(reason.to_s)}-[0-9a-f]{16}\z/) &&
             (action["evidence_reference"].nil? || digest?(action["evidence_reference"])) && valid_location?(action["location"])
-        end
-
-        def self.verification_checks(reason, finding_check)
-          cases = {
-            "missing_verification" => %w[run_required_verification run_full_suite run_selected_targets],
-            "verification_failed" => %w[investigate_failed_check investigate_failed_full_suite investigate_failed_verification]
-          }
-          cases.fetch(reason) { finding_check }
         end
 
         def self.valid_location?(location)

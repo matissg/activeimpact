@@ -36,9 +36,9 @@ module ActiveImpact
       end
 
       def payload(actions, total, omitted)
-        {"schema_version" => 1, "decision" => actions.first&.fetch("decision", "information") || "information",
+        {"schema_version" => 1, "decision" => actions.first&.fetch(:decision, :information)&.to_s || "information",
          "total_actions" => total, "omitted_count" => omitted, "max_bytes" => CorrectiveFeedbackRule::MAX_BYTES,
-         "actions" => actions, "local_evidence_reference" => @reference}
+         "actions" => actions.map { |action| wire_action(action) }, "local_evidence_reference" => @reference}
       end
 
       def finding_actions
@@ -49,11 +49,10 @@ module ActiveImpact
 
       def finding_action(finding)
         return unless finding.is_a?(Hash)
-        code = field(finding, :code).to_s
-        severity = field(finding, :severity).to_s
-        return unless CorrectiveFeedbackRule::ACTION_CODES.include?(code) &&
-          CorrectiveFeedbackRule::SEVERITIES.include?(severity)
-        action(code, severity, field(finding, :location), CorrectiveFeedbackRule::ACTIONS.fetch(code.to_sym),
+        code = CorrectiveFeedbackRule::ACTION_CODES[field(finding, :code).to_s]
+        severity = CorrectiveFeedbackRule::SEVERITY_CODES[field(finding, :severity).to_s]
+        return unless code && CorrectiveFeedbackRule::FINDING_CODES.include?(code) && severity
+        action(code, severity, field(finding, :location), CorrectiveFeedbackRule::ACTIONS.fetch(code),
           CorrectiveFeedbackRule::NEXT_CHECKS.fetch(code))
       end
 
@@ -61,7 +60,7 @@ module ActiveImpact
         return review_verification_action unless @verification
         return if %w[satisfied review_required].include?(field(@verification, :status))
         code = verification_code
-        action(code, "error", nil, CorrectiveFeedbackRule::INSTRUCTIONS.fetch(code), verification_check(code))
+        action(code, :error, nil, CorrectiveFeedbackRule::ACTIONS.fetch(code), verification_check)
       end
 
       def review_verification_action
@@ -69,56 +68,54 @@ module ActiveImpact
         return unless count.instance_of?(Integer) && count.positive?
         return if field(field(@report, :verification), :executed)
         recommendation = field(field(@report, :recommendation), :action).to_s
-        code = %w[selected_targets full_suite].include?(recommendation) ? "missing_verification" : "manual_review"
-        severity = (code == "manual_review") ? "advisory" : "error"
-        action(code, severity, nil, CorrectiveFeedbackRule::INSTRUCTIONS[code],
-          recommendation_check(recommendation))
+        code = %w[selected_targets full_suite].include?(recommendation) ? :missing_verification : :manual_review
+        severity = (code == :manual_review) ? :advisory : :error
+        action(code, severity, nil, CorrectiveFeedbackRule::ACTIONS.fetch(code), recommendation_check(recommendation))
       end
 
       def verification_code
-        reasons = Array(field(@verification, :reason_codes)).map(&:to_s)
-        return "conflicting_evidence" if reasons.include?("conflicting_evidence")
-        return "verification_failed" if (reasons & %w[receipt_not_passing failed_full_suite]).any?
-        "missing_verification"
+        reasons = Array(field(@verification, :reason_codes)).filter_map do |reason|
+          CorrectiveFeedbackRule::SAFE_ACTION_CODES[reason.to_s]
+        end
+        return :conflicting_evidence if reasons.include?(:conflicting_evidence)
+        return :verification_failed if reasons.include?(:verification_failed)
+        :missing_verification
       end
 
-      def verification_check(_code)
-        next_action = field(@verification, :next_safe_action).to_s
-        return CorrectiveFeedbackRule::VERIFICATION_CHECKS.fetch(next_action) if
-          CorrectiveFeedbackRule::VERIFICATION_CHECKS.key?(next_action)
+      def verification_check
+        next_action = CorrectiveFeedbackRule::CHECK_CODES[field(@verification, :next_safe_action).to_s]
+        return next_action if CorrectiveFeedbackRule::VERIFICATION_CHECKS.include?(next_action)
         recommendation_check(field(field(@report, :recommendation), :action).to_s)
       end
 
       def recommendation_check(action)
-        {"full_suite" => "run_full_suite", "selected_targets" => "run_selected_targets",
-         "manual_review" => "review_changed_paths"}.fetch(action, "run_required_verification")
+        CorrectiveFeedbackRule::RECOMMENDATION_CHECKS.fetch(action, :run_required_verification)
       end
 
       def action(code, severity, location, instruction, next_check)
         location = safe_location(location)
-        identifier = Digest::SHA256.hexdigest(JSON.generate([code, location, @reference]))[0, 16]
-        {"id" => "ai-#{code}-#{identifier}", "reason" => code, "decision" => decision(severity),
-         "severity" => severity, "location" => location, "instruction" => instruction,
-         "next_check" => next_check, "evidence_reference" => @reference["observed_identity_digest"]}
+        identifier = Digest::SHA256.hexdigest(JSON.generate([code.to_s, wire_location(location), @reference]))[0, 16]
+        {id: "ai-#{code}-#{identifier}", reason: code, decision: decision(severity),
+         severity: severity, location: location, instruction: instruction,
+         next_check: next_check, evidence_reference: @reference["observed_identity_digest"]}
       end
 
       def decision(severity)
-        {"error" => "block", "advisory" => "review", "info" => "information"}.fetch(severity)
+        CorrectiveFeedbackRule::DECISIONS.fetch(severity)
       end
 
       def sort_key(action)
-        location = action["location"] || {}
-        [CorrectiveFeedbackRule::PRIORITY.fetch(action["reason"],
-          10 + CorrectiveFeedbackRule::SEVERITIES.index(action["severity"])),
-          location["path"].to_s, location["line"] || 0, action["reason"], action["id"]]
+        location = action[:location] || {}
+        [CorrectiveFeedbackRule::PRIORITY.fetch(action[:reason], 10 + CorrectiveFeedbackRule::SEVERITIES.index(action[:severity])),
+          location[:path].to_s, location[:line] || 0, action[:reason].to_s, action[:id]]
       end
 
       def safe_location(location)
         return unless location.is_a?(Hash) && field(location, :path).is_a?(String)
         path, truncated = safe_path(field(location, :path))
-        result = {"path" => path, "truncated" => truncated}
+        result = {path: path, truncated: truncated}
         line = field(location, :line)
-        result["line"] = line if line.instance_of?(Integer) && line.positive?
+        result[:line] = line if line.instance_of?(Integer) && line.positive?
         result
       end
 
@@ -156,6 +153,20 @@ module ActiveImpact
 
       def field(hash, key)
         hash.is_a?(Hash) ? hash.fetch(key) { hash.fetch(key.to_s, nil) } : nil
+      end
+
+      def wire_action(action)
+        {"id" => action[:id], "reason" => action[:reason].to_s, "decision" => action[:decision].to_s,
+         "severity" => action[:severity].to_s, "location" => wire_location(action[:location]),
+         "instruction" => action[:instruction], "next_check" => action[:next_check].to_s,
+         "evidence_reference" => action[:evidence_reference]}
+      end
+
+      def wire_location(location)
+        return unless location
+        {"path" => location[:path], "truncated" => location[:truncated]}.tap do |result|
+          result["line"] = location[:line] if location.key?(:line)
+        end
       end
     end
   end

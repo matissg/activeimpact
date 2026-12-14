@@ -41,7 +41,7 @@ module ActiveImpactRegression
     end
 
     def skipped_result
-      {mode: "skipped", failures: [], example_count: 0, errors: []}
+      {mode: :skipped, failures: [], example_count: 0, errors: []}
     end
 
     def run_specs(root, targets, label)
@@ -55,7 +55,7 @@ module ActiveImpactRegression
     def parse_spec_report(path, root, output)
       data = JSON.parse(File.read(path))
       failures = data.fetch("examples").select { |example| example["status"] == "failed" }.map { |example| failure_id(example, root) }.sort
-      {mode: "ran", failures: failures, example_count: data.dig("summary", "example_count"),
+      {mode: :ran, failures: failures, example_count: data.dig("summary", "example_count"),
        errors: data.dig("summary", "errors_outside_of_examples_count").to_i,
        exit_status: output.fetch(:status)}
     rescue Errno::ENOENT, JSON::ParserError => error
@@ -77,7 +77,7 @@ module ActiveImpactRegression
       raise "full suite found no examples for #{scenario.fetch("name")}" unless full.fetch(:example_count).positive?
       raise "RSpec reported #{full.fetch(:errors)} errors outside examples" unless full.fetch(:errors).zero?
       verify_exit_status!(full)
-      verify_exit_status!(selected) if selected.fetch(:mode) == "ran"
+      verify_exit_status!(selected) if selected.fetch(:mode) == :ran
     end
 
     def verify_exit_status!(execution)

@@ -3,8 +3,9 @@
 module ActiveImpactWorkflowEvaluation
   class RunMetrics
     def self.value(run, metric)
-      return run.dig("usage", metric) if %w[input_tokens cached_input_tokens output_tokens].include?(metric)
-      run.fetch(metric)
+      wire_key = metric.to_s
+      return run.dig("usage", wire_key) if %i[input_tokens cached_input_tokens output_tokens].include?(metric)
+      run.fetch(wire_key)
     end
   end
 

@@ -68,8 +68,10 @@ module ActiveImpactWorkflowEvaluation
     def metrics_summary(entries)
       RUN_METRICS.to_h do |metric|
         values = entries.filter_map { |_, run| RunMetrics.value(run, metric) }
-        [metric.to_sym, {observed: values.size, missing: entries.size - values.size,
-                         sum: values.empty? ? nil : rounded(values.sum), mean: rounded(average(values))}]
+        [metric, {
+          observed: values.size, missing: entries.size - values.size,
+          sum: values.empty? ? nil : rounded(values.sum), mean: rounded(average(values))
+        }]
       end
     end
 

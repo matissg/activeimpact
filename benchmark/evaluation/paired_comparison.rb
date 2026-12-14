@@ -13,7 +13,7 @@ module ActiveImpactWorkflowEvaluation
       CONDITIONS.drop(1).map do |condition|
         {baseline: "baseline", condition: condition,
          metrics: COMPARISON_METRICS.each_with_index.to_h do |metric, index|
-           [metric.to_sym, paired_summary(condition, metric, index)]
+           [metric, paired_summary(condition, metric, index)]
          end}
       end
     end
@@ -53,11 +53,11 @@ module ActiveImpactWorkflowEvaluation
     end
 
     def comparison_value(task, run, metric)
-      if metric == "pass_rate"
+      if metric == :pass_rate
         return 100.0 if run.fetch("status") == "passed"
         return 0.0
       end
-      return behavior_rate(task, run) if metric == "missed_behavior_rate"
+      return behavior_rate(task, run) if metric == :missed_behavior_rate
       RunMetrics.value(run, metric)
     end
 
@@ -65,7 +65,7 @@ module ActiveImpactWorkflowEvaluation
       assessed = run["assessed_behavior"]
       {order: run.fetch("order"), status: run.fetch("status"), assessed_checks: assessed&.size,
        missed_checks: run["missed_behavior"]&.size, missed_behavior_rate: behavior_rate(task, run),
-       metrics: RUN_METRICS.to_h { |metric| [metric.to_sym, RunMetrics.value(run, metric)] }}
+       metrics: RUN_METRICS.to_h { |metric| [metric, RunMetrics.value(run, metric)] }}
     end
 
     def behavior_rate(task, run)
@@ -91,10 +91,10 @@ module ActiveImpactWorkflowEvaluation
     end
 
     def unit(metric)
-      return "percentage_points" if metric == "pass_rate"
-      return "proportion" if metric == "missed_behavior_rate"
-      return "seconds" if metric == "elapsed_seconds"
-      return "tokens" if metric.end_with?("tokens")
+      return "percentage_points" if metric == :pass_rate
+      return "proportion" if metric == :missed_behavior_rate
+      return "seconds" if metric == :elapsed_seconds
+      return "tokens" if %i[input_tokens cached_input_tokens output_tokens].include?(metric)
       "count"
     end
 

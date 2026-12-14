@@ -56,16 +56,25 @@ module ActiveImpact
     end
 
     def matching_context?
+      target_evidence? && matching_recommendation? && matching_size?
+    end
+
+    def target_evidence?
       @payload.dig("targets", "sha256") == Verification::Receipt.target_digest(@plan.targets) &&
-        @payload.dig("targets", "count") == @plan.targets.size &&
-        @payload.dig("scope", "recommendation") == JSON.parse(JSON.generate(@recommendation)) &&
-        matching_size?
+        @payload.dig("targets", "count") == @plan.targets.size
+    end
+
+    def matching_recommendation?
+      saved = @payload.dig("scope", "recommendation")
+      saved.is_a?(Hash) && saved["action"] == @recommendation[:action] &&
+        saved["reason_codes"] == @recommendation[:reason_codes]
     end
 
     def matching_size?
       saved = @payload.fetch("size")
-      %w[status source uncertain_references].all? { |key| saved[key] == @size[key.to_sym] } &&
-        saved["limits"] == @size[:limits].transform_keys(&:to_s)
+      saved["status"] == @size[:status] && saved["source"] == @size[:source] &&
+        saved["uncertain_references"] == @size[:uncertain_references] &&
+        saved["limits"] == {"method_limit" => @size[:limits][:method_limit], "type_limit" => @size[:limits][:type_limit]}
     end
 
     def skipped_without_targets?

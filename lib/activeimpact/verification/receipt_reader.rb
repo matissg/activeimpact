@@ -13,7 +13,6 @@ module ActiveImpact
       head inputs_digest observed_identity_digest project_id start_complete start_identity_digest status unknown_count
       file_count worktree_id].freeze
     EXECUTION_FIELDS = %w[complete dry_run files_to_run reason schema_version status targets].freeze
-    EXECUTION_TARGET_FIELDS = %w[defined failed passed pending sha256 started].freeze
 
     class UniqueHash < Hash
       def []=(key, value)
@@ -22,7 +21,7 @@ module ActiveImpact
       end
     end
     private_constant :MAX_BYTES, :SUPPORTED_SCHEMA_VERSIONS, :ROOT_FIELDS, :IDENTITY_FIELDS,
-      :EXECUTION_FIELDS, :EXECUTION_TARGET_FIELDS, :UniqueHash
+      :EXECUTION_FIELDS, :UniqueHash
 
     def self.read(path)
       new(path).read
@@ -130,21 +129,7 @@ module ActiveImpact
     def valid_execution_targets?(execution)
       files = execution["files_to_run"]
       targets = execution["targets"]
-      digest_list?(files) && targets.is_a?(Array) &&
-        targets.size <= Verification::RSpecExecutionEvidence.max_targets &&
-        targets.all? { |target| valid_execution_target?(target) } &&
-        targets.map { |target| target["sha256"] } == files
-    end
-
-    def valid_execution_target?(target)
-      exact_fields?(target, EXECUTION_TARGET_FIELDS) && digest?(target["sha256"]) &&
-        %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } &&
-        target["started"] <= target["defined"] &&
-        target["passed"] + target["failed"] + target["pending"] <= target["started"]
-    end
-
-    def digest_list?(values)
-      values.is_a?(Array) && values.all? { |value| digest?(value) } && values == values.uniq.sort_by(&:b)
+      Verification::RSpecExecutionEvidence.valid_target_list?(targets, files)
     end
 
     def valid_step?(step)

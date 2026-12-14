@@ -27,7 +27,7 @@ module ActiveImpactRegression
        full_suite_escalations: {numerator: full_count, denominator: normal.size, rate: ratio(full_count, normal.size)},
        false_positive_specs: false_positive_count(normal), unknowns: unknown_counts(normal),
        unexplained_misses: missed_failures(normal),
-       skipped_cases: normal.count { |result| result.dig(:selected, :mode) == "skipped" && result.dig(:scenario, "expected_failures").empty? }}
+       skipped_cases: normal.count { |result| result.dig(:selected, :mode) == :skipped && result.dig(:scenario, "expected_failures").empty? }}
     end
 
     def failure_counts(results)
@@ -76,7 +76,7 @@ module ActiveImpactRegression
 
     def case_outcome(result)
       failures = result.dig(:scenario, "expected_failures")
-      return "skipped" if failures.empty? && result.dig(:selected, :mode) == "skipped"
+      return "skipped" if failures.empty? && result.dig(:selected, :mode) == :skipped
       return "clean" if failures.empty?
       return "escalated" if %w[full_suite manual_review].include?(result.dig(:plan, "recommendation", "action"))
       result.dig(:selected, :failures).empty? ? "missed" : "caught"

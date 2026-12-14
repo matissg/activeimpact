@@ -38,6 +38,32 @@ module ActiveImpact
       def self.max_bytes = MAX_BYTES
       def self.max_targets = MAX_TARGETS
 
+      def self.valid_target_list?(targets, files_to_run)
+        targets.is_a?(Array) && targets.size <= max_targets && valid_digest_list?(files_to_run) &&
+          targets.all? { |target| valid_target?(target) } && targets.map { |target| target["sha256"] } == files_to_run
+      end
+
+      def self.valid_digest_list?(values)
+        values.is_a?(Array) && values.all? { |value| digest?(value) } && values == values.uniq.sort_by(&:b)
+      end
+
+      def self.valid_target?(target)
+        target.is_a?(Hash) && target.keys.all?(String) && target.keys.sort == TARGET_FIELDS.sort && digest?(target["sha256"]) &&
+          %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } &&
+          target["started"] <= target["defined"] &&
+          target["passed"] + target["failed"] + target["pending"] <= target["started"]
+      end
+
+      def self.digest?(value)
+        value.is_a?(String) && value.match?(/\A[0-9a-f]{64}\z/)
+      end
+      private_class_method :digest?
+
+      def self.nonnegative?(value)
+        value.instance_of?(Integer) && value >= 0
+      end
+      private_class_method :nonnegative?
+
       def initialize(root:, targets:)
         @root = File.realpath(root)
         digests = targets.map { |path| digest_path(path) }
@@ -107,15 +133,7 @@ module ActiveImpact
         exact_fields?(payload, PROOF_FIELDS) && payload["schema_version"] == 1 &&
           payload["status"] == "complete" && payload["complete"].equal?(true) &&
           [true, false].include?(payload["dry_run"]) &&
-          payload["files_to_run"].is_a?(Array) && payload["files_to_run"].all? { |item| digest?(item) } &&
-          payload["files_to_run"] == payload["files_to_run"].uniq.sort_by(&:b) &&
-          payload["targets"].is_a?(Array) && payload["targets"].size <= MAX_TARGETS &&
-          payload["targets"].all? do |target|
-            exact_fields?(target, TARGET_FIELDS) && digest?(target["sha256"]) &&
-              %w[defined started passed failed pending].all? { |key| nonnegative?(target[key]) } &&
-              target["started"] <= target["defined"] &&
-              target["passed"] + target["failed"] + target["pending"] <= target["started"]
-          end
+          self.class.valid_target_list?(payload["targets"], payload["files_to_run"])
       end
 
       def matching_targets?(payload)
@@ -132,14 +150,6 @@ module ActiveImpact
 
       def exact_fields?(value, fields)
         value.is_a?(Hash) && value.keys.sort == fields.sort
-      end
-
-      def digest?(value)
-        value.is_a?(String) && value.match?(/\A[0-9a-f]{64}\z/)
-      end
-
-      def nonnegative?(value)
-        value.instance_of?(Integer) && value >= 0
       end
 
       def digest_path(path)

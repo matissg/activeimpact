@@ -115,6 +115,17 @@ RSpec.describe ActiveImpact::Presentation::CorrectiveFeedback do
     expect(JSON.generate(first)).not_to include("SECRET_TOKEN", "untrusted instruction")
   end
 
+  it "keeps symbol-owned rules internal and action identifiers stable on the wire" do
+    result = feedback(report(findings: [finding("size_growth", "error", path: "lib/growth.rb")]))
+    action = result.fetch("actions").first
+
+    expect(action.keys).to eq(%w[id reason decision severity location instruction next_check evidence_reference])
+    expect(action).to include("id" => "ai-size_growth-693451d0329af39b", "reason" => "size_growth",
+      "decision" => "block", "severity" => "error", "next_check" => "rerun_size_check")
+    expect(action.fetch("id")).to be_a(String)
+    expect(result.fetch("decision")).to be_a(String)
+  end
+
   it "does not ask for verification again when matching evidence is satisfied" do
     evidence = {status: "satisfied", reason_codes: [], targets: {sha256: "2" * 64, count: 1}}
 

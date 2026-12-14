@@ -2,8 +2,8 @@
 
 module ActiveImpactWorkflowEvaluation
   CONDITIONS = %w[baseline agents_only guidance_with_hooks].freeze
-  RUN_METRICS = %w[interventions retries elapsed_seconds input_tokens cached_input_tokens output_tokens].freeze
-  COMPARISON_METRICS = %w[pass_rate missed_behavior_rate].concat(RUN_METRICS).freeze
+  RUN_METRICS = %i[interventions retries elapsed_seconds input_tokens cached_input_tokens output_tokens].freeze
+  COMPARISON_METRICS = %i[pass_rate missed_behavior_rate].concat(RUN_METRICS).freeze
   private_constant :CONDITIONS, :RUN_METRICS, :COMPARISON_METRICS
 
   class Schema

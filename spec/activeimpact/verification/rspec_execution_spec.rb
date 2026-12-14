@@ -7,6 +7,13 @@ require_relative "../../support/repository"
 RSpec.describe "RSpec receipt execution evidence" do
   include_context "a Git project"
 
+  it "rejects nonstring target fields without treating Ruby keys as wire keys" do
+    target = {"defined" => 1, "failed" => 0, "passed" => 1, "pending" => 0, "started" => 1, "sha256" => "a" * 64}
+    target[:sha256] = target.delete("sha256")
+
+    expect(ActiveImpact::Verification::RSpecExecutionEvidence.valid_target?(target)).to be(false)
+  end
+
   def price_project(expectation: 2, examples: nil)
     write("lib/price.rb", "module Price; def self.v; 1; end; end\n")
     write("spec/price_spec.rb", examples || <<~SPEC)
