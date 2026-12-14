@@ -9,12 +9,13 @@ cloud orchestration are not covered by this example.
 ## Install
 
 1. Install ActiveImpact in the project's Gemfile and run `bundle install`.
-2. Copy the five scripts from the installed gem. They use the exact filenames
-   referenced by `hooks.json`:
+2. Copy the five hook scripts and their shared Bundler setup helper from the
+   installed gem. The hooks use the exact filenames referenced by `hooks.json`:
 
    ```sh
    gem_root="$(bundle exec ruby -e 'print Gem::Specification.find_by_name("activeimpact").full_gem_path')"
    mkdir -p .codex/hooks
+   cp "$gem_root/examples/codex/v1/activeimpact_codex_bundle_setup_v1.rb" .codex/hooks/
    cp "$gem_root/examples/codex/v1/activeimpact_session_start_v1.rb" .codex/hooks/
    cp "$gem_root/examples/codex/v1/activeimpact_task_start_v1.rb" .codex/hooks/
    cp "$gem_root/examples/codex/v1/activeimpact_permission_request_v1.rb" .codex/hooks/
@@ -116,6 +117,7 @@ is printed.
 To uninstall, remove only the ActiveImpact event entries and copied scripts.
 Remove `activeimpact_session_start_v1.rb`, `activeimpact_task_start_v1.rb`,
 `activeimpact_permission_request_v1.rb`, `activeimpact_stop_v1.rb`, and
-`activeimpact_interrupt_v1.rb`; leave other hook entries and scripts intact.
+`activeimpact_interrupt_v1.rb`, plus `activeimpact_codex_bundle_setup_v1.rb`;
+leave other hook entries and scripts intact.
 Expired state is removed when read; no user-global hook or Codex configuration
 is changed.

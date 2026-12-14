@@ -3,6 +3,8 @@
 require "json"
 require "digest"
 require "time"
+require "open3"
+require "rbconfig"
 require_relative "../../../support/installed_codex_package"
 
 RSpec.describe "ActiveImpact Codex gem installation" do
@@ -19,6 +21,7 @@ RSpec.describe "ActiveImpact Codex gem installation" do
     expect(commands).to match_array(%w[activeimpact_session_start_v1.rb activeimpact_task_start_v1.rb
       activeimpact_permission_request_v1.rb activeimpact_stop_v1.rb activeimpact_interrupt_v1.rb])
     expect(installation.files).to include("examples/codex/README.md", "examples/codex/v1/hooks.json",
+      "examples/codex/v1/activeimpact_codex_bundle_setup_v1.rb",
       "examples/codex/v1/activeimpact_session_start_v1.rb", "examples/codex/v1/activeimpact_task_start_v1.rb",
       "examples/codex/v1/activeimpact_permission_request_v1.rb", "examples/codex/v1/activeimpact_stop_v1.rb",
       "examples/codex/v1/activeimpact_interrupt_v1.rb")
@@ -67,6 +70,18 @@ RSpec.describe "ActiveImpact Codex gem installation" do
   it "uses fixed fallbacks when the installed hook commands cannot load gems" do
     fallbacks = MissingGemCodexHooks.new(installation, packaged_hooks).run
     expect_missing_gem_fallbacks(fallbacks)
+  end
+
+  it "keeps all packaged hook output clean with quiet and resolving Bundler setups" do
+    expect(consumer.gem_loaded_path).to eq(installation.gem_root)
+    expect(installation.environment["BUNDLE_GEMFILE"]).to be_nil
+    expect_clean_hook_outputs("quiet-bundle")
+    quiet_stdout, quiet_stderr, quiet_status = bundler_setup
+    expect([quiet_stdout, quiet_stderr, quiet_status.exitstatus]).to eq(["", "", 0])
+
+    write_resolving_gemfile
+    expect(install_resolver_lock).to include("Resolving dependencies...")
+    expect_clean_hook_outputs("resolving-bundle")
   end
 
   def run_session_start(session)
@@ -210,5 +225,65 @@ RSpec.describe "ActiveImpact Codex gem installation" do
   def packaged_hooks
     path = File.join(installation.gem_root, "examples/codex/v1/hooks.json")
     JSON.parse(File.read(path))
+  end
+
+  def expect_clean_hook_outputs(session)
+    outputs = [
+      ["SessionStart", consumer.hook("SessionStart", session, source: "startup")],
+      ["UserPromptSubmit", consumer.hook("UserPromptSubmit", session, "#{session}-turn")],
+      ["PermissionRequest", consumer.hook("PermissionRequest", session, "#{session}-turn", tool_name: "Bash")],
+      ["Stop", consumer.hook("Stop", session, "#{session}-turn", stop_hook_active: false)],
+      ["Interrupt", consumer.hook("Interrupt", session, "#{session}-turn")]
+    ]
+    outputs.each { |event, result| expect_hook_output(event, result) }
+  end
+
+  def expect_hook_output(event, result)
+    stdout, stderr, status = result
+    expect(status.exitstatus).to eq(0), stderr
+    expect(stderr).to eq("")
+    return expect(stdout).to eq("") unless event == "UserPromptSubmit"
+
+    output = JSON.parse(stdout)
+    expect(output.dig("hookSpecificOutput", "hookEventName")).to eq(event)
+    expect(stdout).to eq("#{JSON.generate(output)}\n")
+  end
+
+  def install_resolver_lock
+    env = consumer_environment
+    stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "-S", "bundle", "install", "--local",
+      chdir: consumer.project)
+    expect(status).to be_success, stderr
+    expect(stderr).to eq("")
+    verify_empty_activeimpact_checksum
+    consumer.commit_dependency_lock
+    stdout
+  end
+
+  def write_resolving_gemfile
+    version = Gem::Package.new(installation.artifact).spec.version
+    rspec = Gem::Specification.find_by_name("rspec").version
+    gemfile = "source \"https://rubygems.org\"\ngem \"activeimpact\", \"=#{version}\", require: false\n" \
+      "gem \"rspec\", \"=#{rspec}\"\n"
+    File.write(File.join(consumer.project, "Gemfile"), gemfile)
+    FileUtils.rm_f(File.join(consumer.project, "Gemfile.lock"))
+  end
+
+  def verify_empty_activeimpact_checksum
+    version = Gem::Package.new(installation.artifact).spec.version
+    lock = File.read(File.join(consumer.project, "Gemfile.lock"))
+    checksums = lock.split("CHECKSUMS\n", 2).last.split("\nBUNDLED WITH", 2).first
+    activeimpact_entry = /^  activeimpact \(#{Regexp.escape(version.to_s)}\)\n$/
+    expect(checksums.lines).to include(match(activeimpact_entry))
+  end
+
+  def consumer_environment
+    installation.environment.merge("BUNDLE_GEMFILE" => nil, "TMPDIR" => consumer.state_root)
+  end
+
+  def bundler_setup
+    env = consumer_environment.merge("BUNDLE_GEMFILE" => File.join(consumer.project, "Gemfile"))
+    Open3.capture3(env, RbConfig.ruby, "-e", 'require "bundler"; Bundler.setup',
+      chdir: consumer.project)
   end
 end

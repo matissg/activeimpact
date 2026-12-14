@@ -35,10 +35,12 @@ class IsolatedActiveImpactGem
   private
 
   def isolated_environment
-    {"GEM_HOME" => @gem_home, "GEM_PATH" => [@gem_home, *Gem.path].join(File::PATH_SEPARATOR),
-     "BUNDLE_GEMFILE" => nil, "BUNDLE_LOCKFILE" => nil, "BUNDLE_APP_CONFIG" => File.join(@temporary_root, "bundle-config"),
-     "BUNDLE_FROZEN" => nil, "BUNDLE_PATH" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil,
-     "TMPDIR" => @temporary_root, "TMP" => nil, "TEMP" => nil}
+    inherited_bundle = ENV.keys.grep(/\ABUNDLE_/).to_h { |key| [key, nil] }
+    inherited_bundle.merge("GEM_HOME" => @gem_home, "GEM_PATH" => [@gem_home, *Gem.path].join(File::PATH_SEPARATOR),
+      "HOME" => @temporary_root,
+      "BUNDLE_GEMFILE" => nil, "BUNDLE_LOCKFILE" => nil, "BUNDLE_APP_CONFIG" => File.join(@temporary_root, "bundle-config"),
+      "BUNDLE_FROZEN" => nil, "BUNDLE_PATH" => nil, "RUBYOPT" => nil, "RUBYLIB" => nil,
+      "TMPDIR" => @temporary_root, "TMP" => nil, "TEMP" => nil)
   end
 
   def build_and_install
@@ -80,7 +82,7 @@ class InstalledCodexConsumer
 
   def run_hook(event, payload)
     command = @hooks.fetch("hooks").fetch(event).first.fetch("hooks").first.fetch("command")
-    Open3.capture3(project_environment, "/bin/sh", "-eu", "-c", command,
+    Open3.capture3(hook_environment, "/bin/sh", "-eu", "-c", command,
       chdir: @project, stdin_data: JSON.generate(payload))
   end
 
@@ -128,10 +130,19 @@ class InstalledCodexConsumer
     output.strip
   end
 
+  def commit_dependency_lock
+    git("add", "Gemfile", "Gemfile.lock")
+    git("commit", "--quiet", "-m", "Offline dependency lock")
+  end
+
   private
 
   def project_environment
     @installation.environment.merge("BUNDLE_GEMFILE" => File.join(@project, "Gemfile"), "TMPDIR" => @state_root)
+  end
+
+  def hook_environment
+    @installation.environment.merge("BUNDLE_GEMFILE" => nil, "TMPDIR" => @state_root)
   end
 
   def prepare_consumer
