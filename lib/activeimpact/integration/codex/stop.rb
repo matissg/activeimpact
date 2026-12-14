@@ -66,21 +66,23 @@ module ActiveImpact
           return fallback(MESSAGES.fetch(:invalid_scope)) unless root
           task = context.state
           cancellation = task.cancellation
-          return HookOutput.write(@output, nil) if cancellation.status == :ready
+          return finish_turn(context.session, payload) if cancellation.status == :ready
           return fallback(MESSAGES.fetch(:unavailable)) unless cancellation.status == :missing
           approval = task.approval_request
-          return HookOutput.write(@output, nil) if approval.status == :ready
+          return finish_turn(context.session, payload) if approval.status == :ready
           return fallback(MESSAGES.fetch(:unavailable)) unless approval.status == :missing
-          return prior_handoff(task) unless task.handoff.status == :missing
-          assess_task(task, payload, root)
+          handoff = task.handoff
+          return finish_turn(context.session, payload) if handoff.status == :ready
+          return fallback(MESSAGES.fetch(:unavailable)) unless handoff.status == :missing
+          assess_task(task, payload, root, context.session)
         end
 
-        def prior_handoff(task)
-          return HookOutput.write(@output, nil) if task.handoff.status == :ready
-          fallback(MESSAGES.fetch(:unavailable))
+        def finish_turn(session, payload)
+          session.finish_turn(turn_id: payload.fetch("turn_id"))
+          HookOutput.write(@output, nil)
         end
 
-        def assess_task(task, payload, root)
+        def assess_task(task, payload, root, session)
           scope = task.read
           return fallback(MESSAGES.fetch(:unavailable)) unless scope.status == :ready
           attempt = task.attempt
@@ -88,7 +90,7 @@ module ActiveImpact
           receipt = (attempt.status == :ready) ? task.retry_receipt_path : task.receipt_path
           outcome = StopAssessment.new(root: root, scope: scope.state, receipt_path: receipt).call
           decision = StopDecision.new(task: task, payload: payload, scope: scope.state,
-            attempt: attempt, outcome: outcome).call
+            attempt: attempt, outcome: outcome, session: session).call
           HookOutput.write(@output, decision)
         end
 

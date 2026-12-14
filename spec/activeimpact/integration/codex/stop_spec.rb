@@ -34,8 +34,8 @@ RSpec.describe "Codex one-retry Stop adapter" do
     [status, output.string]
   end
 
-  def session_start(source)
-    payload = {hook_event_name: "SessionStart", source: source, session_id: "session-1",
+  def session_start(source, session_id: "session-1")
+    payload = {hook_event_name: "SessionStart", source: source, session_id: session_id,
                permission_mode: "default", cwd: @root}
     input, output = StringIO.new(JSON.generate(payload)), StringIO.new
     status = ActiveImpact::Integration::Codex::SessionStart.new(input: input, output: output,
@@ -44,6 +44,7 @@ RSpec.describe "Codex one-retry Stop adapter" do
   end
 
   def start_task(session_id: "session-1", turn_id: "turn-1")
+    expect(session_start("startup", session_id: session_id).first).to eq(0)
     status, output = invoke(ActiveImpact::Integration::Codex::TaskStart,
       event("UserPromptSubmit", session_id: session_id, turn_id: turn_id, prompt: "ignored"))
     expect(status).to eq(0)
@@ -161,6 +162,43 @@ RSpec.describe "Codex one-retry Stop adapter" do
 
     expect(status).to eq(0)
     expect(JSON.parse(output).fetch("systemMessage")).to include("unavailable or corrupt")
+  end
+
+  it "hands off when session recovery state is corrupt" do
+    session_start("startup")
+    base, receipt = start_task
+    write_item
+    _output, error, status = verify_receipt(base, receipt)
+    path = Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/*.json")).find do |candidate|
+      JSON.parse(File.read(candidate)).key?("pending_actions")
+    rescue JSON::ParserError
+      false
+    end
+    File.write(path, "{")
+
+    result = JSON.parse(stop_output)
+
+    expect(status.exitstatus).to eq(1), error
+    expect(result.fetch("systemMessage")).to include("could not verify this task's evidence")
+    expect(File.read(path)).to eq("{")
+  end
+
+  it "hands off when pending corrective feedback cannot be persisted" do
+    base, receipt = start_task
+    write_item
+    _output, error, status = verify_receipt(base, receipt)
+    session_file = Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/*.json")).find do |path|
+      JSON.parse(File.read(path)).key?("pending_actions")
+    end
+    File.delete(session_file)
+
+    result = JSON.parse(stop_output)
+
+    expect(status.exitstatus).to eq(1), error
+    expect(result.fetch("systemMessage")).to include("could not verify this task's evidence")
+    expect(Dir.glob(File.join(@state_root, "activeimpact/codex/v1/**/tasks/*.json")).map do |path|
+      JSON.parse(File.read(path))["reason"]
+    end).to include("evidence_unavailable")
   end
 
   it "does not continue on unrelated dirty files or malformed receipts" do

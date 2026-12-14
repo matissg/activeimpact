@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "json"
+require "digest"
+require "time"
 require_relative "../../../support/installed_codex_package"
 
 RSpec.describe "ActiveImpact Codex gem installation" do
@@ -28,17 +30,38 @@ RSpec.describe "ActiveImpact Codex gem installation" do
     expect(consumer.gem_loaded_path).to eq(installation.gem_root)
     expect(consumer.gem_loaded_path).not_to start_with("#{source_root}/")
 
-    run_session_start
-    contexts = %w[correction permission cancellation].to_h { |turn| [turn, consumer.task_context("session", turn)] }
-    expect(contexts.values.map(&:first).uniq).to eq([consumer.git_head])
+    sessions = %w[correction permission cancellation handoff superseded expiry].to_h do |turn|
+      [turn, "#{turn}-session"]
+    end
+    (sessions.values + ["isolated-session"]).each { |session| run_session_start(session) }
+    contexts = sessions.to_h do |turn, session|
+      base, receipt = consumer.task_context(session, turn)
+      [turn, {session: session, base: base, receipt: receipt}]
+    end
+    expect(contexts.values.map { |context| context.fetch(:base) }.uniq).to eq([consumer.git_head])
     expect(Dir.glob(File.join(consumer.state_root, "activeimpact/codex/v1/**/*.json"))).not_to be_empty
 
     fail_price_verifications(contexts)
     correction = blocking_stop("correction", contexts)
+    correction_state = session_state("correction-session")
+    expect(correction_state.fetch("pending_turn_digest")).to eq(correction_state.fetch("active_turn_digest"))
+    expect(correction_state.fetch("pending_actions")).not_to be_empty
+    expect_recovery("correction-session", correction_state.fetch("pending_actions"), "resume")
+    expect_recovery("correction-session", correction_state.fetch("pending_actions"), "compact")
+    expect_recovery("isolated-session", [], "resume")
     suppress_permission_stop(contexts)
     cancel_stop(contexts)
+    handoff_action(contexts)
+    supersede_action(contexts)
+    expire_action(contexts)
     finish_correction(correction, contexts.fetch("correction"))
-    expect(consumer.gem_specs.filter_map { |state| state["attempt_count"] }.sort).to eq([1, 1])
+    corrected = session_state("correction-session")
+    expect(corrected).to include("base" => correction_state.fetch("base"),
+      "start_identity_digest" => correction_state.fetch("start_identity_digest"),
+      "policy_digest" => correction_state.fetch("policy_digest"), "active_turn_digest" => nil,
+      "pending_turn_digest" => nil, "pending_actions" => [])
+    expect_recovery("correction-session", [], "resume")
+    expect(consumer.gem_specs.filter_map { |state| state["attempt_count"] }.sort).to eq([1, 1, 1, 1, 1, 1])
   end
 
   it "uses fixed fallbacks when the installed hook commands cannot load gems" do
@@ -46,49 +69,120 @@ RSpec.describe "ActiveImpact Codex gem installation" do
     expect_missing_gem_fallbacks(fallbacks)
   end
 
-  def run_session_start
-    expect_quiet_hook("SessionStart", nil, source: "startup")
+  def run_session_start(session)
+    expect_quiet_hook("SessionStart", session, nil, source: "startup")
   end
 
   def fail_price_verifications(contexts)
     File.write(File.join(consumer.project, "lib/price.rb"), "module Price; def self.v; 2; end; end\n")
-    contexts.each_value do |base, receipt|
-      _output, error, status = consumer.verify(base, receipt)
+    contexts.each_value do |context|
+      _output, error, status = consumer.verify(context.fetch(:base), context.fetch(:receipt))
       expect(status.exitstatus).to eq(1), error
     end
   end
 
   def blocking_stop(turn, contexts)
-    output, error, status = consumer.hook("Stop", "session", turn, stop_hook_active: false)
+    context = contexts.fetch(turn)
+    results = 2.times.map do
+      Thread.new { consumer.hook("Stop", context.fetch(:session), turn, stop_hook_active: false) }
+    end.map(&:value)
+    expect(results.count { |output, _error, _status| output.empty? }).to eq(1)
+    output, error, status = results.find { |result, _error, _status| !result.empty? }
     result = JSON.parse(output)
     expect(status.exitstatus).to eq(0), error
     expect(error).to eq("")
     expect(result.fetch("decision")).to eq("block")
-    expect(result.fetch("reason")).to include("--impact --base #{contexts.fetch(turn).first} --trusted-policy")
+    expect(result.fetch("reason")).to include("--impact --base #{context.fetch(:base)} --trusted-policy")
     result
   end
 
   def suppress_permission_stop(contexts)
-    _base, receipt = contexts.fetch("permission")
-    expect_quiet_hook("PermissionRequest", "permission", tool_name: "Bash", tool_input: {command: "ignored"})
-    _output, error, status = consumer.verify(contexts.fetch("permission").first, receipt)
-    expect(status.exitstatus).to eq(1), error
-    expect_quiet_hook("Stop", "permission", stop_hook_active: false)
+    context = contexts.fetch("permission")
+    blocking_stop("permission", contexts)
+    expect_quiet_hook("PermissionRequest", context.fetch(:session), "permission",
+      tool_name: "Bash", tool_input: {command: "ignored"})
+    expect_quiet_hook("Stop", context.fetch(:session), "permission", stop_hook_active: false)
+    expect_recovery(context.fetch(:session), [], "resume")
   end
 
   def cancel_stop(contexts)
+    context = contexts.fetch("cancellation")
     blocking_stop("cancellation", contexts)
-    expect_quiet_hook("Interrupt", "cancellation")
-    expect_quiet_hook("Stop", "cancellation", stop_hook_active: true)
+    expect_quiet_hook("Interrupt", context.fetch(:session), "cancellation")
+    expect_quiet_hook("Stop", context.fetch(:session), "cancellation", stop_hook_active: true)
+    expect_recovery(context.fetch(:session), [], "resume")
+  end
+
+  def handoff_action(contexts)
+    context = contexts.fetch("handoff")
+    decision = blocking_stop("handoff", contexts)
+    _output, error, verify_status = consumer.verify(context.fetch(:base), consumer.receipt_from(decision.fetch("reason")))
+    expect(verify_status.exitstatus).to eq(1), error
+    output, error, status = consumer.hook("Stop", context.fetch(:session), "handoff", stop_hook_active: true)
+    expect(status.exitstatus).to eq(0), error
+    expect(JSON.parse(output).fetch("systemMessage")).to include("same blocker")
+    expect_recovery(context.fetch(:session), [], "resume")
+  end
+
+  def supersede_action(contexts)
+    context = contexts.fetch("superseded")
+    blocking_stop("superseded", contexts)
+    output, error, status = consumer.hook("UserPromptSubmit", context.fetch(:session), "new-turn")
+    expect(status.exitstatus).to eq(0), error
+    expect(JSON.parse(output).fetch("systemMessage")).to include("scope is unavailable")
+    state = session_state(context.fetch(:session))
+    expect(state).to include("active_turn_digest" => Digest::SHA256.hexdigest("new-turn"),
+      "pending_turn_digest" => nil, "pending_actions" => [])
+    expect_recovery(context.fetch(:session), [], "resume")
+  end
+
+  def expire_action(contexts)
+    context = contexts.fetch("expiry")
+    blocking_stop("expiry", contexts)
+    path = session_state_path(context.fetch(:session))
+    state = JSON.parse(File.read(path))
+    expired_at = Time.now.utc - 60
+    state["created_at"] = (expired_at - 60).iso8601(6)
+    state["expires_at"] = expired_at.iso8601(6)
+    File.write(path, JSON.generate(state))
+    output, error, status = consumer.hook("SessionStart", context.fetch(:session), source: "resume")
+    expect(status.exitstatus).to eq(0), error
+    expect(JSON.parse(output).fetch("systemMessage")).to include("missing or expired")
+    expect(File).not_to exist(path)
   end
 
   def finish_correction(decision, context)
     receipt = consumer.receipt_from(decision.fetch("reason"))
     File.write(File.join(consumer.project, "lib/cart.rb"),
       "require_relative \"price\"\nmodule Cart; def self.total; Price.v; end; end\n")
-    _output, error, status = consumer.verify(context.first, receipt)
+    _output, error, status = consumer.verify(context.fetch(:base), receipt)
     expect(status).to be_success, error
-    expect_quiet_hook("Stop", "correction", stop_hook_active: true)
+    expect_quiet_hook("Stop", context.fetch(:session), "correction", stop_hook_active: true)
+  end
+
+  def session_state(session)
+    digest = Digest::SHA256.hexdigest(session)
+    consumer.gem_specs.find { |state| state["session_id_digest"] == digest && state.key?("pending_actions") }
+  end
+
+  def session_state_path(session)
+    digest = Digest::SHA256.hexdigest(session)
+    Dir.glob(File.join(consumer.state_root, "activeimpact/codex/v1/**/*.json")).find do |path|
+      state = JSON.parse(File.read(path))
+      state["session_id_digest"] == digest && state.key?("pending_actions")
+    end
+  end
+
+  def expect_recovery(session, actions, source)
+    output, error, status = consumer.hook("SessionStart", session, source: source)
+    expect(status.exitstatus).to eq(0), error
+    expect(error).to eq("")
+    if actions.empty?
+      expect(output).to eq("")
+    else
+      context = JSON.parse(output).dig("hookSpecificOutput", "additionalContext")
+      expect(JSON.parse(context.split("\n", 2).last)).to eq(actions)
+    end
   end
 
   def expect_missing_gem_fallbacks(fallbacks)
@@ -108,8 +202,8 @@ RSpec.describe "ActiveImpact Codex gem installation" do
     expect([status.exitstatus, error, output]).to eq([0, "", ""])
   end
 
-  def expect_quiet_hook(event, turn, **fields)
-    output, error, status = consumer.hook(event, "session", turn, **fields)
+  def expect_quiet_hook(event, session, turn, **fields)
+    output, error, status = consumer.hook(event, session, turn, **fields)
     expect([status.exitstatus, error, output]).to eq([0, "", ""])
   end
 

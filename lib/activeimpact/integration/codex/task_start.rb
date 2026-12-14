@@ -60,6 +60,7 @@ module ActiveImpact
           root = context.root
           return fallback(FALLBACK) unless root
           changes, state = context.changes, context.state
+          context.session.activate_turn(turn_id: payload.fetch("turn_id"))
           existing = state.read
           return write_context(state, existing.state.fetch("base")) if existing.status == :ready
           return fallback(FALLBACK) unless existing.status == :missing && changes.paths.empty?

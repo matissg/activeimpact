@@ -9,7 +9,8 @@ module ActiveImpact
   module Integration
     module Codex
       module SessionStateRules
-        FIELDS = %w[base created_at expires_at pending_actions policy_digest schema_version session_id_digest start_identity_digest].freeze
+        LEGACY_FIELDS = %w[base created_at expires_at pending_actions policy_digest schema_version session_id_digest start_identity_digest].freeze
+        FIELDS = %w[active_turn_digest base created_at expires_at pending_actions pending_turn_digest policy_digest schema_version session_id_digest start_identity_digest].freeze
         ACTION_FIELDS = %w[decision evidence_reference id instruction location next_check reason severity].freeze
         DIGEST = /\A[0-9a-f]{64}\z/
         REVISION = /\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/
@@ -18,10 +19,23 @@ module ActiveImpact
         MAX_ACTION_BYTES = 3_800
 
         def self.valid?(state, session_digest, now)
-          exact_fields?(state, FIELDS) && state["schema_version"].instance_of?(Integer) && state["schema_version"] == 1 &&
+          fields_valid?(state) &&
             state["session_id_digest"] == session_digest && state["base"].is_a?(String) && state["base"].match?(REVISION) &&
             ["start_identity_digest", "policy_digest"].all? { |key| digest?(state[key]) } && valid_times?(state, now) &&
             valid_actions?(state["pending_actions"])
+        end
+
+        def self.fields_valid?(state)
+          return false unless state.is_a?(Hash) && state["schema_version"].instance_of?(Integer)
+          return exact_fields?(state, LEGACY_FIELDS) && state["pending_actions"] == [] if state["schema_version"] == 1
+          state["schema_version"] == 2 && exact_fields?(state, FIELDS) && valid_turns?(state)
+        end
+
+        def self.valid_turns?(state)
+          active, pending = state.values_at("active_turn_digest", "pending_turn_digest")
+          return false unless [active, pending].all? { |value| value.nil? || digest?(value) }
+          return false unless pending.nil? == state["pending_actions"].empty?
+          pending.nil? || pending == active
         end
 
         def self.valid_times?(state, now)
@@ -96,7 +110,7 @@ module ActiveImpact
         end
         private_class_method :exact_fields?
 
-        private_constant :FIELDS, :ACTION_FIELDS, :DIGEST, :REVISION, :TTL_SECONDS, :MAX_ACTIONS, :MAX_ACTION_BYTES
+        private_constant :LEGACY_FIELDS, :FIELDS, :ACTION_FIELDS, :DIGEST, :REVISION, :TTL_SECONDS, :MAX_ACTIONS, :MAX_ACTION_BYTES
       end
       private_constant :SessionStateRules
     end

@@ -13,13 +13,13 @@ module ActiveImpact
         }.freeze
         MAX_REASON_BYTES = 4_352
 
-        def initialize(task:, payload:, scope:, attempt:, outcome:)
-          @task, @payload, @scope, @attempt, @outcome = task, payload, scope, attempt, outcome
+        def initialize(task:, payload:, scope:, attempt:, outcome:, session:)
+          @task, @payload, @scope, @attempt, @outcome, @session = task, payload, scope, attempt, outcome, session
         end
 
         def call
           return handoff(:evidence_unavailable) if inconsistent_retry?
-          return if @outcome.status == :clear
+          return terminal_action if @outcome.status == :clear
           return handoff(:evidence_unavailable) if unchanged_after_retry?
           return if @outcome.status == :unchanged
           return if @attempt.status == :ready && !active?
@@ -46,12 +46,51 @@ module ActiveImpact
           result = @task.claim_attempt(@outcome.finding_fingerprint)
           return if %i[exists cancelled].include?(result)
           return handoff(:evidence_unavailable) unless result == :created
-          cancellation = @task.cancellation
-          return if cancellation.status == :ready
-          return handoff(:evidence_unavailable) unless cancellation.status == :missing
-          reason = "ActiveImpact verified an actionable implementation blocker. Apply only this corrective feedback, then verify once with --impact --base #{@scope.fetch("base")} --trusted-policy --receipt #{@task.retry_receipt_path}:\n#{JSON.generate(@outcome.feedback)}"
+          issue_continuation
+        end
+
+        def issue_continuation
+          return terminal_action if suppressed?
+          return handoff(:evidence_unavailable) unless suppression_status == :active
+          reason = continuation_reason
           return handoff(:evidence_unavailable) if reason.bytesize > MAX_REASON_BYTES
+          result = record_pending_actions
+          return if result == :superseded
+          return handoff(:evidence_unavailable) unless result == :updated
+          return terminal_action if suppressed?
+          return handoff(:evidence_unavailable) unless suppression_status == :active
           {decision: "block", reason: reason}
+        end
+
+        def continuation_reason
+          "ActiveImpact verified an actionable implementation blocker. Apply only this corrective feedback, then verify once with --impact --base #{@scope.fetch("base")} --trusted-policy --receipt #{@task.retry_receipt_path}:\n#{JSON.generate(@outcome.feedback)}"
+        end
+
+        def record_pending_actions
+          @session.record_pending_actions(turn_id: @payload.fetch("turn_id"),
+            actions: @outcome.feedback.fetch("actions"))
+        end
+
+        def suppression_status
+          statuses = [@task.cancellation.status, @task.approval_request.status]
+          return :suppressed if statuses.include?(:ready)
+          return :active if statuses.all? { |status| status == :missing }
+          :unavailable
+        end
+
+        def suppressed?
+          status = suppression_status
+          finish_turn if status == :suppressed
+          status == :suppressed
+        end
+
+        def terminal_action
+          finish_turn
+          nil
+        end
+
+        def finish_turn
+          @session.finish_turn(turn_id: @payload.fetch("turn_id"))
         end
 
         def safe_feedback?
@@ -70,7 +109,9 @@ module ActiveImpact
         def handoff(reason)
           fingerprint = @outcome.finding_fingerprint || @scope&.fetch("start_identity_digest") ||
             Digest::SHA256.hexdigest("ActiveImpact task scope unavailable")
-          return if @task.claim_handoff(fingerprint: fingerprint, reason: reason.to_s) != :created
+          result = @task.claim_handoff(fingerprint: fingerprint, reason: reason.to_s)
+          finish_turn if %i[created exists].include?(result)
+          return unless result == :created
           {systemMessage: REPEATED.fetch(reason)}
         end
 

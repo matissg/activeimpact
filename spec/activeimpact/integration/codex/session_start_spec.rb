@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "json"
+require "digest"
 require "stringio"
 require "time"
 require "tmpdir"
 require "activeimpact/presentation/corrective_feedback"
+require "activeimpact/integration/codex/task_start"
 require "activeimpact/integration/codex/session_start"
 require_relative "../../../support/repository"
 
@@ -30,11 +32,15 @@ RSpec.describe ActiveImpact::Integration::Codex::SessionStart do
     Dir.glob(File.join(root, "activeimpact", "codex", "v1", "**", "*.json"))
   end
 
-  def pending_action
-    {"id" => "ai-unmapped_source-#{"a" * 16}", "reason" => "unmapped_source", "decision" => "review",
-     "severity" => "advisory", "location" => {"path" => "lib/item.rb", "truncated" => false, "line" => 1},
-     "instruction" => "Add or run a direct spec for this changed source.",
-     "next_check" => "add_or_run_direct_spec", "evidence_reference" => "b" * 64}
+  def invoke_task_start(session_id: "session-1", turn_id: "turn-1")
+    payload = {hook_event_name: "UserPromptSubmit", permission_mode: "acceptEdits", session_id: session_id,
+               turn_id: turn_id, cwd: @root, prompt: "ignored"}
+    input, output = StringIO.new(JSON.generate(payload)), StringIO.new
+    env = {"ACTIVEIMPACT_CODEX_STOP_HOOKS" => "1", "ACTIVEIMPACT_CODEX_STOP_SCOPE" => "implementation",
+           "ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION" => "1"}
+    status = ActiveImpact::Integration::Codex::TaskStart.new(input: input, output: output, env: env,
+      temp_root: @state_root).run
+    [status, output.string.empty? ? nil : JSON.parse(output.string)]
   end
 
   it "captures a private baseline without booting the host application" do
@@ -75,26 +81,25 @@ RSpec.describe ActiveImpact::Integration::Codex::SessionStart do
     expect(state_files).to be_empty
   end
 
-  it "recovers only bounded pending actions and preserves the original baseline" do
+  it "migrates a prior empty baseline without recapturing it" do
     invoke(event)
     path = state_files.fetch(0)
     saved = JSON.parse(File.read(path))
-    saved["pending_actions"] = [pending_action]
+    saved.delete("active_turn_digest")
+    saved.delete("pending_turn_digest")
+    saved["schema_version"] = 1
     File.write(path, JSON.generate(saved))
-    write("lib/later.rb", "Later = true\n")
-    invoke(event)
 
-    resumed = invoke(event(source: "resume"))
-    compacted = invoke(event(source: "compact"))
-    context = resumed.last.dig("hookSpecificOutput", "additionalContext")
+    status, output = invoke_task_start
+    migrated = JSON.parse(File.read(path))
+    context = output.dig("hookSpecificOutput", "additionalContext")
 
-    expect(resumed.first).to eq(0)
-    expect(JSON.parse(context.split("\n", 2).last)).to eq([pending_action])
-    expect(context).not_to include(saved.fetch("base"), "session-1")
-    expect(compacted.last.dig("hookSpecificOutput", "additionalContext")).to eq(context)
-    expect(JSON.parse(File.read(path))).to include(
-      "base" => saved.fetch("base"), "start_identity_digest" => saved.fetch("start_identity_digest")
-    )
+    expect(status).to eq(0)
+    expect(context).to include(saved.fetch("base"))
+    expect(migrated).to include("schema_version" => 2, "base" => saved.fetch("base"),
+      "start_identity_digest" => saved.fetch("start_identity_digest"),
+      "policy_digest" => saved.fetch("policy_digest"), "active_turn_digest" => Digest::SHA256.hexdigest("turn-1"),
+      "pending_turn_digest" => nil, "pending_actions" => [])
   end
 
   it "reports unavailable state without inventing a baseline" do

@@ -511,8 +511,9 @@ absolute paths, example text, command output or environment values.
 Receipt schema 2 requires completed, non-dry execution and at least one passing
 example for every selected target. Filtered, skipped, pending-only, uncovered,
 interrupted or unavailable runs remain insufficient. Schema 1 receipts remain
-readable for migration, but they lack execution proof and cannot satisfy
-verification. Re-run `verify --receipt PATH` to replace them with schema 2.
+readable, but they lack execution proof and cannot satisfy verification. Run
+`verify --receipt NEW_PATH` to write schema 2; choose a fresh path because
+existing receipts are never overwritten.
 
 Each hook and RSpec status is `passed`, `failed`, `interrupted` or `skipped`.
 The overall result is `passed`, `failed`, `interrupted`, `stale`, `unknown` or

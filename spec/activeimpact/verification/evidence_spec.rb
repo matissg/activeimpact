@@ -189,6 +189,12 @@ RSpec.describe "verification evidence" do
       File.write(malformed, "{\"result\":\"passed\",\"result\":\"failed\"}")
       expect(assess(malformed).fetch("reason_codes")).to include("malformed_receipt")
 
+      wrong_shape = JSON.parse(File.read(receipt))
+      wrong_shape["rspec"] = nil
+      wrong_shape_path = File.join(directory, "wrong-shape.json")
+      File.write(wrong_shape_path, JSON.generate(wrong_shape))
+      expect(assess(wrong_shape_path).fetch("reason_codes")).to include("malformed_receipt")
+
       partial = JSON.parse(File.read(receipt))
       partial["identity"]["finish_complete"] = false
       partial_path = File.join(directory, "partial.json")

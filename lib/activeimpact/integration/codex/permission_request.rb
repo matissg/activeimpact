@@ -63,7 +63,10 @@ module ActiveImpact
           task = context.state
           return fallback(MESSAGES.fetch(:unavailable)) unless task.read.status == :ready
           result = task.claim_approval_request
-          return HookOutput.write(@output, nil) if %i[created exists].include?(result)
+          if %i[created exists].include?(result)
+            context.session.finish_turn(turn_id: payload.fetch("turn_id"))
+            return HookOutput.write(@output, nil)
+          end
           fallback(MESSAGES.fetch(:unavailable))
         end
 

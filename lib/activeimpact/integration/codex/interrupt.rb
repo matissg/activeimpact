@@ -49,7 +49,9 @@ module ActiveImpact
           context = TaskContext.new(payload: payload, temp_root: @temp_root)
           return 0 unless context.root
           task = context.state
-          task.claim_cancellation if task.read.status == :ready
+          if task.read.status == :ready && %i[created exists].include?(task.claim_cancellation)
+            context.session.finish_turn(turn_id: payload.fetch("turn_id"))
+          end
           0
         end
         private_constant :ENABLE_ENV, :SCOPE_ENV, :VERSION_ENV, :MAX_RUNTIME, :PERMISSION_MODES

@@ -104,6 +104,7 @@ module ActiveImpact
 
     def valid_rspec_step?(payload)
       rspec = payload.fetch("rspec")
+      return false unless rspec.is_a?(Hash)
       step = rspec.slice("status", "exit_status", "signal")
       if payload["schema_version"] == 1
         return exact_fields?(rspec, %w[example_count exit_status signal status]) &&
