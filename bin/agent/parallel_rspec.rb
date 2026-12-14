@@ -82,7 +82,7 @@ class ActiveImpactParallelRSpec::Runner
     files = entries.map { |file| file.delete_prefix("#{root}/") }
     raise "no RSpec files found" if files.empty?
     @partitions = ActiveImpactParallelRSpec::Partition.split(files.sort_by(&:b), timing_costs(root))
-    @workspace = Dir.mktmpdir("ai-rspec-")
+    @workspace = Dir.mktmpdir("ai-", "/tmp")
     raise "temporary workspace is inside the project" if @workspace.start_with?("#{root}/")
     add_worktrees(root)
   end
@@ -262,7 +262,7 @@ class ActiveImpactParallelRSpec::Workers
 
   def spawn_worker(index, files)
     home = File.join(@workspace, "home-#{index + 1}")
-    temp = File.join(@workspace, "tmp-#{index + 1}")
+    temp = File.join(@workspace, "t#{index + 1}")
     FileUtils.mkdir_p([home, temp])
     logs = worker_logs(index)
     pid = Process.spawn(worker_environment(index, home, temp), *rspec_command(logs.fetch("report"), files),
