@@ -182,7 +182,8 @@ RSpec.describe "Project verification" do
     %w[text markdown].each do |format|
       output, error, status = cli("impact", "--format", format)
       expect(status).to be_success, error
-      expect(output).to include("full RSpec suite", "changes RSpec", "80%")
+      expect(output).to include("Run the full RSpec suite.", "Shared setup files changed; see the listed setup reasons.",
+        "Selection reaches at least 80% with 20 or more eligible spec files.")
     end
     commit
     15.times { |index| write("spec/models/item_#{index}_spec.rb", "changed again\n") }
@@ -295,7 +296,8 @@ RSpec.describe "Project verification" do
 
     output, error, status = verify
     expect(status).to be_success, error
-    expect(output).to include("focused verification is insufficient", "spec/metrics_helper.rb", "No spec targets found. RSpec skipped.")
+    expect(output).to include("Run the full RSpec suite.", "Shared setup files changed; see the listed setup reasons.",
+      "spec/metrics_helper.rb", "No spec targets found. RSpec skipped.")
     expect(File).not_to exist(File.join(@root, "steps"))
   end
 
@@ -308,7 +310,8 @@ RSpec.describe "Project verification" do
     expect(status).to be_success, error
     expect(output).to include("&#124;", "&#96;", "&lt;tag&gt;", "&#10;")
     expect(output).not_to include("<tag>", path)
-    expect(output).to include("No test results")
+    expect(output).to include("Static caller analysis; no tests are run.",
+      "- Selected specs:\n  - spec/models/line&#124;&#96;&lt;tag&gt;&#10;break&#95;spec.rb")
     _output, error, status = cli("impact", "--format", "markdown", "--json")
     expect(status).not_to be_success
     expect(error).to include("cannot be combined")
@@ -345,7 +348,7 @@ RSpec.describe "Project verification" do
       executable("bin/prepare", "echo prepared >> steps; rm #{path}; ln -s #{outside}/external_spec.rb #{path}")
       output, error, status = verify("--prepare", "bin/prepare")
       expect(status).not_to be_success
-      expect(output).to include("Recommended next step")
+      expect(output).to include("Recommendation: Review this static plan; verification continues below.")
       expect(error).to include("no longer point to regular project spec files", path)
       expect(steps).to eq(["prepared"])
     end

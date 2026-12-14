@@ -175,11 +175,13 @@ RSpec.describe "Change impact" do
     expect(status).to be_success, error
     expect(output.lines.grep(/direct target for/).size).to eq(1)
     expect(output.lines.size).to be < 20
-    expect(output).to include("7 more causes")
+    expect(output).to include("Selected specs:", "spec/services/shared_spec.rb")
+    expect(output).not_to include("raw ·", "unique")
 
     verbose, error, status = cli("impact", "--explain", "--verbose")
     expect(status).to be_success, error
     expect(verbose.lines.grep(/direct target for/).size).to eq(10)
+    expect(verbose).to include("1 raw · 1 unique")
     expect(impact.fetch("selection_evidence").fetch("spec/services/shared_spec.rb").size).to eq(10)
   end
 

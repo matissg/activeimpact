@@ -18,7 +18,7 @@ module ActiveImpact
         plan = build_plan(changes, impact)
         scope = verification_scope(changes)
         return run_evidence(changes, plan, options, size, scope) if command == "evidence"
-        print_plan(changes, plan, options, impact, scope) unless size&.dig(:status) == "failed"
+        print_plan(command, changes, plan, options, impact, scope) unless size&.dig(:status) == "failed"
         run_verification(changes, plan, options, size, scope) if command == "verify"
       end
 
@@ -144,9 +144,9 @@ module ActiveImpact
         opts.on("--coverage", coverage) { hooks[:coverage] = true }
       end
 
-      def print_plan(changes, plan, options, impact, scope)
+      def print_plan(command, changes, plan, options, impact, scope)
         formatter = Presentation::PlanFormatter.new(changes: changes, plan: plan, impact: impact,
-          verification_scope: scope, format: options[:format] || "text", json: options[:json],
+          verification_scope: scope, command: command, format: options[:format] || "text", json: options[:json],
           verbose: options[:verbose], explain: options[:explain], summary: options[:summary])
         puts formatter.render
       end

@@ -7,7 +7,7 @@ module ActiveImpact
     SCHEMA_VERSION = 1
     private_constant :SCHEMA_VERSION
     attr_reader :targets, :unmapped, :mappings, :direct_targets, :additional_targets,
-      :fallback_causes, :unsupported, :exclusions, :eligible_spec_count
+      :fallback_causes, :unsupported, :exclusions, :eligible_spec_count, :caller_overlap_count
 
     def initialize(root:, paths:, affected: [], predecessors: {})
       @inventory = Verification::SpecInventory.new(root)
@@ -25,6 +25,7 @@ module ActiveImpact
       @fallback_groups = {}
       @fallback_causes = []
       @seen_targets = Set.new
+      @selection_facts = {changed: Set.new, exact: Set.new, caller_overlap: Set.new}
       @exclusions = []
       @unsupported = []
     end
@@ -37,7 +38,10 @@ module ActiveImpact
       @additional_targets = (@seen_targets - @direct_targets).to_a.sort
       @eligible_spec_count = @inventory.specs.size
       unmapped = @mappings.select { |path, specs| specs.empty? && @inventory.source_path?(path) }.keys
-      @unmapped = unmapped - selected_dependencies.to_a
+      mapped = @mappings.select { |_, targets| targets.any? }.keys.to_set
+      @predecessors.to_a.reverse_each { |path, edge| mapped << edge[:target] if mapped.include?(path) }
+      @unmapped = unmapped - mapped.to_a
+      @caller_overlap_count = @selection_facts[:caller_overlap].size
     end
 
     public
@@ -48,6 +52,12 @@ module ActiveImpact
 
     def selected_share
       eligible_spec_count.zero? ? 0.0 : (targets.size.to_f / eligible_spec_count)
+    end
+
+    def direct_breakdown
+      changed = @selection_facts[:changed].size
+      exact = (@selection_facts[:exact] - @selection_facts[:changed]).size
+      {changed: changed, exact: exact, fallback: direct_targets.size - changed - exact}
     end
 
     def overlap_count
@@ -92,7 +102,9 @@ module ActiveImpact
       {schema_version: SCHEMA_VERSION, targets: targets, unmapped: unmapped, mappings: mappings,
        direct_targets: direct_targets.to_a.sort, additional_targets: additional_targets,
        fallback_causes: fallback_causes, unsupported: unsupported, exclusions: exclusions,
-       selection_evidence: sorted_evidence}.merge(counts)
+       selection_evidence: selection_evidence.keys.sort.to_h do |target|
+         [target, selection_evidence[target].sort_by { |item| [item[:origin], item[:source], item[:match]] }]
+       end}.merge(counts)
     end
 
     def reasons_for(target)
@@ -100,15 +112,9 @@ module ActiveImpact
     end
 
     def explanation_for(reasons)
-      indirect = reasons.select { |item| item[:origin] == "reverse_dependency" }
-      return if indirect.empty?
-      indirect.map { |row| [row, graph_path(row[:source])] }
+      reasons.select { |item| item[:origin] == "reverse_dependency" }
+        .map { |row| [row, graph_path(row[:source])] }
         .min_by { |row, edges| [edges.size, row[:source], row[:match]] }
-    end
-
-    def explanation_targets(limit)
-      representative = [direct_targets.to_a.min, additional_targets.first].compact
-      (representative + targets).uniq.first(limit)
     end
 
     private
@@ -132,6 +138,12 @@ module ActiveImpact
 
     def add_selection(path, origin, targets, match, chosen)
       return if targets.empty?
+      if origin == "direct_change"
+        @selection_facts[:changed].merge(targets) if match == :direct_spec
+        @selection_facts[:exact].merge(targets) if match == :exact
+      elsif origin == "reverse_dependency"
+        @selection_facts[:caller_overlap].merge(targets.select { |target| @direct_targets.include?(target) })
+      end
       reasons = if match == :fallback
         fallback_reasons(path, origin, targets, chosen)
       else
@@ -152,18 +164,6 @@ module ActiveImpact
       @selections << [targets, reasons]
       @seen_targets.merge(targets)
       reasons
-    end
-
-    def sorted_evidence
-      selection_evidence.keys.sort.to_h do |target|
-        [target, selection_evidence[target].sort_by { |item| [item[:origin], item[:source], item[:match]] }]
-      end
-    end
-
-    def selected_dependencies
-      mapped = @mappings.select { |_, targets| targets.any? }.keys.to_set
-      @predecessors.to_a.reverse_each { |path, edge| mapped << edge[:target] if mapped.include?(path) }
-      mapped
     end
 
     def graph_path(path)

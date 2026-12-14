@@ -58,7 +58,7 @@ RSpec.describe "verify receipts" do
       expect(evidence.dig("rspec", "execution")).to include("status" => "unavailable", "reason" => "missing")
       expect(File.read(File.join(directory, "receipt.json"))).not_to include(@root, "SECRET_TOKEN", "never-record-this")
       expect(output).to include("Ruby size check passed against")
-      expect(output).to include("Recommended next step")
+      expect(output).to include("Recommendation: Review this static plan; verification continues below.")
     end
   end
 

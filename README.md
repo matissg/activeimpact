@@ -356,6 +356,42 @@ targets with multiple selection reasons. `--explain` shows representative
 reasons and one deterministic shortest caller path. `--verbose` expands the
 text or Markdown details. The graph provides static reference evidence.
 
+### Read the plan and impact together
+
+In this plain Ruby fixture, `lib/catalog.rb` changes, `lib/catalog_service.rb`
+references `Catalog`, and each source has a matching spec under `spec/lib/`.
+`plan` reports only the changed file's spec convention. `impact` adds the caller
+path and the caller's spec:
+
+```text
+$ activeimpact plan --base 836cd5edfd1deb176d20baf4b50ba720711a5c72
+RSpec plan · changed files only · no tests run
+Base 836cd5edfd1deb176d20baf4b50ba720711a5c72 · 1 changed path
+1 of 2 specs selected (50.0%)
+0 changed specs · 1 further exact match · 0 fallback-only specs
+Selected specs:
+  spec/lib/catalog_spec.rb
+...
+
+$ activeimpact impact --base 836cd5edfd1deb176d20baf4b50ba720711a5c72
+Change impact · static caller analysis · no tests run
+Base 836cd5edfd1deb176d20baf4b50ba720711a5c72 · 1 changed path
+1 changed path + 3 additional paths = 4 affected paths
+1 direct spec + 1 additional spec = 2 of 2 specs (100.0%)
+Caller analysis added 1 additional spec from 3 additional paths; 1 caller-linked spec was already selected.
+spec/lib/catalog_service_spec.rb: additional target via lib/catalog_service.rb (exact spec convention).
+  lib/catalog_service.rb:1 --call / Catalog→ lib/catalog.rb
+...
+```
+
+The base hash and both examples come from the same fixture. A broad direct
+selection shows one source-to-fallback mapping and how many selected target
+paths are omitted. Review that directory's specs and any unmapped or unsupported
+inputs; the fallback remains conservative when static callers cannot justify
+excluding specs. Use `--verbose` for every fallback cause and path, or `--json`
+for the structured evidence. A caller path is static evidence, not proof that a
+spec executes the changed behavior.
+
 `recommendation` is the authoritative overall advice in plan and impact JSON.
 It has an `action` of `full_suite`, `selected_targets` or `manual_review` and
 keeps all applicable `reason_codes`. `near_full` applies at 80% of 20 or more
