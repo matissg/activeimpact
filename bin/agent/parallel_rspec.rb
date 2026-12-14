@@ -82,7 +82,7 @@ class ActiveImpactParallelRSpec::Runner
     files = entries.map { |file| file.delete_prefix("#{root}/") }
     raise "no RSpec files found" if files.empty?
     @partitions = ActiveImpactParallelRSpec::Partition.split(files.sort_by(&:b), timing_costs(root))
-    @workspace = Dir.mktmpdir("activeimpact-parallel-rspec-")
+    @workspace = Dir.mktmpdir("ai-rspec-")
     raise "temporary workspace is inside the project" if @workspace.start_with?("#{root}/")
     add_worktrees(root)
   end

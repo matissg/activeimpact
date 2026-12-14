@@ -41,6 +41,7 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
       expect(workers.size).to eq(2), "#{output.string}\n#{error.string}"
       expect(output.string).to include("4 examples, 0 failures")
       expect(workers.map { |worker| worker.fetch("cwd") }.uniq.size).to eq(2)
+      expect(workers.map { |worker| worker.fetch("home") }.uniq.size).to eq(2)
       expect(workers.map { |worker| worker.fetch("tmpdir") }.uniq.size).to eq(2)
       expect(worktrees(root)).to eq(1)
     end
@@ -132,7 +133,8 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
          "exception" => failed ? {"class" => "FakeError", "message" => "fixture failure"} : nil}
       end
       log = "\#{ENV.fetch("ACTIVEIMPACT_PARALLEL_TEST_LOG")}-\#{Process.pid}.json"
-      File.write(log, JSON.generate("cwd" => Dir.pwd, "tmpdir" => ENV.fetch("TMPDIR"), "pid" => Process.pid))
+      File.write(log, JSON.generate("cwd" => Dir.pwd, "home" => ENV.fetch("HOME"),
+        "tmpdir" => ENV.fetch("TMPDIR"), "pid" => Process.pid))
       failures = examples.count { |example| example["status"] == "failed" }
       File.write(report, JSON.generate("summary" => {"example_count" => examples.size, "failure_count" => failures}, "examples" => examples))
       if ENV["ACTIVEIMPACT_PARALLEL_TEST_MODE"] == "fail" && files.include?("spec/failure_spec.rb")
@@ -155,15 +157,11 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
   end
 
   def git_fixture(root)
-    %w[init config add commit].each do |command|
-      args = case command
-      when "init" then ["-b", "main"]
-      when "config" then ["user.name", "Parallel fixture"]
-      when "add" then ["."]
-      when "commit" then ["-m", "Fixture"]
-      end
-      git_at(root, command, *args)
-    end
+    git_at(root, "init", "-b", "main")
+    git_at(root, "config", "user.name", "Parallel fixture")
+    git_at(root, "config", "user.email", "parallel-fixture@example.test")
+    git_at(root, "add", ".")
+    git_at(root, "commit", "-m", "Fixture")
   end
 
   def git_at(root, *args)
