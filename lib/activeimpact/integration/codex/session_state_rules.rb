@@ -3,7 +3,7 @@
 require "json"
 require "time"
 require_relative "../../review"
-require_relative "../../corrective_feedback_rules"
+require_relative "../../corrective_feedback_rule"
 
 module ActiveImpact
   module Integration
@@ -55,15 +55,15 @@ module ActiveImpact
           return false unless exact_fields?(action, ACTION_FIELDS)
           reason = action["reason"]
           return false unless reason.is_a?(String)
-          expected = ::ActiveImpact::Review::ACTIONS.find { |key, _| key.to_s == reason }&.last ||
-            CorrectiveFeedbackRules::INSTRUCTIONS[reason]
+          expected = CorrectiveFeedbackRule::ACTIONS.find { |key, _| key.to_s == reason }&.last ||
+            CorrectiveFeedbackRule::INSTRUCTIONS[reason]
           expected && action["instruction"] == expected && valid_action_metadata?(action, reason)
         end
 
         def self.valid_action_metadata?(action, reason)
           severity = action["severity"]
           decision = {"error" => "block", "advisory" => "review", "info" => "information"}[severity]
-          next_checks = CorrectiveFeedbackRules::NEXT_CHECKS.fetch(reason, nil)
+          next_checks = CorrectiveFeedbackRule::NEXT_CHECKS.fetch(reason, nil)
           next_checks = verification_checks(reason, next_checks)
           next_checks = [next_checks] if next_checks && !next_checks.is_a?(Array)
           decision == action["decision"] && next_checks&.include?(action["next_check"]) &&

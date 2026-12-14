@@ -3,7 +3,7 @@
 require "digest"
 require "json"
 require_relative "../review"
-require_relative "../corrective_feedback_rules"
+require_relative "../corrective_feedback_rule"
 
 module ActiveImpact
   module Presentation
@@ -24,10 +24,10 @@ module ActiveImpact
       private
 
       def feedback(actions, total, omitted)
-        selected = actions.first(CorrectiveFeedbackRules::MAX_ACTIONS)
+        selected = actions.first(CorrectiveFeedbackRule::MAX_ACTIONS)
         omitted += actions.size - selected.size
         result = payload(selected, total, omitted)
-        while JSON.generate(result).bytesize > CorrectiveFeedbackRules::MAX_BYTES && selected.any?
+        while JSON.generate(result).bytesize > CorrectiveFeedbackRule::MAX_BYTES && selected.any?
           selected.pop
           omitted += 1
           result = payload(selected, total, omitted)
@@ -37,7 +37,7 @@ module ActiveImpact
 
       def payload(actions, total, omitted)
         {"schema_version" => 1, "decision" => actions.first&.fetch("decision", "information") || "information",
-         "total_actions" => total, "omitted_count" => omitted, "max_bytes" => CorrectiveFeedbackRules::MAX_BYTES,
+         "total_actions" => total, "omitted_count" => omitted, "max_bytes" => CorrectiveFeedbackRule::MAX_BYTES,
          "actions" => actions, "local_evidence_reference" => @reference}
       end
 
@@ -51,17 +51,17 @@ module ActiveImpact
         return unless finding.is_a?(Hash)
         code = field(finding, :code).to_s
         severity = field(finding, :severity).to_s
-        return unless CorrectiveFeedbackRules::ACTION_CODES.include?(code) &&
-          ::ActiveImpact::Review::SEVERITIES.include?(severity)
-        action(code, severity, field(finding, :location), ::ActiveImpact::Review::ACTIONS.fetch(code.to_sym),
-          CorrectiveFeedbackRules::NEXT_CHECKS.fetch(code))
+        return unless CorrectiveFeedbackRule::ACTION_CODES.include?(code) &&
+          CorrectiveFeedbackRule::SEVERITIES.include?(severity)
+        action(code, severity, field(finding, :location), CorrectiveFeedbackRule::ACTIONS.fetch(code.to_sym),
+          CorrectiveFeedbackRule::NEXT_CHECKS.fetch(code))
       end
 
       def verification_action
         return review_verification_action unless @verification
         return if %w[satisfied review_required].include?(field(@verification, :status))
         code = verification_code
-        action(code, "error", nil, CorrectiveFeedbackRules::INSTRUCTIONS.fetch(code), verification_check(code))
+        action(code, "error", nil, CorrectiveFeedbackRule::INSTRUCTIONS.fetch(code), verification_check(code))
       end
 
       def review_verification_action
@@ -71,7 +71,7 @@ module ActiveImpact
         recommendation = field(field(@report, :recommendation), :action).to_s
         code = %w[selected_targets full_suite].include?(recommendation) ? "missing_verification" : "manual_review"
         severity = (code == "manual_review") ? "advisory" : "error"
-        action(code, severity, nil, CorrectiveFeedbackRules::INSTRUCTIONS[code],
+        action(code, severity, nil, CorrectiveFeedbackRule::INSTRUCTIONS[code],
           recommendation_check(recommendation))
       end
 
@@ -84,8 +84,8 @@ module ActiveImpact
 
       def verification_check(_code)
         next_action = field(@verification, :next_safe_action).to_s
-        return CorrectiveFeedbackRules::VERIFICATION_CHECKS.fetch(next_action) if
-          CorrectiveFeedbackRules::VERIFICATION_CHECKS.key?(next_action)
+        return CorrectiveFeedbackRule::VERIFICATION_CHECKS.fetch(next_action) if
+          CorrectiveFeedbackRule::VERIFICATION_CHECKS.key?(next_action)
         recommendation_check(field(field(@report, :recommendation), :action).to_s)
       end
 
@@ -108,8 +108,8 @@ module ActiveImpact
 
       def sort_key(action)
         location = action["location"] || {}
-        [CorrectiveFeedbackRules::PRIORITY.fetch(action["reason"],
-          10 + ::ActiveImpact::Review::SEVERITIES.index(action["severity"])),
+        [CorrectiveFeedbackRule::PRIORITY.fetch(action["reason"],
+          10 + CorrectiveFeedbackRule::SEVERITIES.index(action["severity"])),
           location["path"].to_s, location["line"] || 0, action["reason"], action["id"]]
       end
 
@@ -128,8 +128,8 @@ module ActiveImpact
         unsafe ||= value.include?("\0") || value.split(/[\\\/]/).include?("..")
         return ["[path omitted]", false] if unsafe
         value = value.gsub(/[[:cntrl:]]/, "�")
-        return [value, false] if value.bytesize <= CorrectiveFeedbackRules::MAX_PATH_BYTES
-        [value.byteslice(0, CorrectiveFeedbackRules::MAX_PATH_BYTES).scrub(""), true]
+        return [value, false] if value.bytesize <= CorrectiveFeedbackRule::MAX_PATH_BYTES
+        [value.byteslice(0, CorrectiveFeedbackRule::MAX_PATH_BYTES).scrub(""), true]
       end
 
       def evidence_reference

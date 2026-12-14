@@ -1,11 +1,22 @@
 # frozen_string_literal: true
 
 module ActiveImpact
-  module CorrectiveFeedbackRules
+  module CorrectiveFeedbackRule
     MAX_ACTIONS = 3
     MAX_BYTES = 4096
     MAX_PATH_BYTES = 240
-    ACTION_CODES = ::ActiveImpact::Review::ACTIONS.keys.map(&:to_s).freeze
+    SEVERITIES = %w[error advisory info].freeze
+    ACTIONS = {
+      size_growth: "Reduce the changed definition to its configured limit before continuing.",
+      existing_size_debt: "Keep the existing definition from growing while reducing it when practical.",
+      duplicate_method_body: "Review the similar method bodies for genuinely shared behavior.",
+      dynamic_reference: "Manually check callers that static analysis cannot resolve.",
+      unmapped_source: "Add or run a direct spec for this changed source.",
+      analysis_incomplete: "Review incomplete inputs before treating this result as clean.",
+      analysis_warning: "Manually review the static analysis warning.",
+      analysis_failure: "Retry with a valid explicit base and readable project inputs."
+    }.freeze
+    ACTION_CODES = ACTIONS.keys.map(&:to_s).freeze
     PRIORITY = {
       "analysis_failure" => 0, "verification_failed" => 1, "size_growth" => 2,
       "conflicting_evidence" => 3, "missing_verification" => 4, "manual_review" => 5
@@ -30,5 +41,5 @@ module ActiveImpact
       "investigate_failed_verification" => "investigate_failed_verification"
     }.freeze
   end
-  private_constant :CorrectiveFeedbackRules
+  private_constant :CorrectiveFeedbackRule
 end

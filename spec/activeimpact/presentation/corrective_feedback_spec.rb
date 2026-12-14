@@ -77,7 +77,7 @@ RSpec.describe ActiveImpact::Presentation::CorrectiveFeedback do
     action = actions.find { |item| item.fetch("reason") == "unmapped_source" }
 
     expect(action.fetch("location").fetch("path")).to eq(path)
-    expect(action.fetch("instruction")).to eq(ActiveImpact::Review::ACTIONS.fetch(:unmapped_source))
+    expect(action.fetch("instruction")).to eq("Add or run a direct spec for this changed source.")
     expect(action.fetch("next_check")).to eq("add_or_run_direct_spec")
     expect(action.keys).not_to include("command")
     expect(action.fetch("instruction")).not_to include("touch", "/tmp")

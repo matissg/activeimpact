@@ -16,6 +16,6 @@ RSpec.describe ActiveImpact::Review do
 
     expect(report).to include(result: "analysis_failure", exit_code: 4, complete: false)
     expect(report.dig(:comparison, :available)).to be(false)
-    expect(report.dig(:findings, 0, :action)).to eq(described_class::ACTIONS.fetch(:analysis_failure))
+    expect(report.dig(:findings, 0, :action)).to eq("Retry with a valid explicit base and readable project inputs.")
   end
 end

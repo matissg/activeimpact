@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "audit"
+require_relative "corrective_feedback_rule"
 require_relative "size_check"
 require_relative "verification/scope"
 require_relative "verification/spec_plan"
@@ -9,20 +10,10 @@ require_relative "verification/worktree_fingerprint"
 module ActiveImpact
   class Review
     EXIT_CODES = {"clean" => 0, "review_required" => 2, "policy_failure" => 3, "analysis_failure" => 4}.freeze
-    SEVERITIES = %w[error advisory info].freeze
-    ACTIONS = {
-      size_growth: "Reduce the changed definition to its configured limit before continuing.",
-      existing_size_debt: "Keep the existing definition from growing while reducing it when practical.",
-      duplicate_method_body: "Review the similar method bodies for genuinely shared behavior.",
-      dynamic_reference: "Manually check callers that static analysis cannot resolve.",
-      unmapped_source: "Add or run a direct spec for this changed source.",
-      analysis_incomplete: "Review incomplete inputs before treating this result as clean.",
-      analysis_warning: "Manually review the static analysis warning.",
-      analysis_failure: "Retry with a valid explicit base and readable project inputs."
-    }.freeze
 
     def self.failure(changes: nil)
-      finding = {code: "analysis_failure", severity: "error", location: nil, evidence: {}, action: ACTIONS.fetch(:analysis_failure)}
+      finding = {code: "analysis_failure", severity: "error", location: nil, evidence: {},
+                 action: CorrectiveFeedbackRule::ACTIONS.fetch(:analysis_failure)}
       {schema_version: 1, command: "review", base: changes&.base, head: head(changes), complete: false,
        result: "analysis_failure", exit_code: EXIT_CODES.fetch("analysis_failure"), policy: nil,
        comparison: {available: false, reason: "analysis_failure"},
@@ -39,8 +30,11 @@ module ActiveImpact
     end
 
     def self.summarize(findings)
-      counts = SEVERITIES.to_h { |severity| [severity, findings.count { |finding| finding[:severity] == severity }] }
-      {total: findings.size, highest_severity: SEVERITIES.find { |severity| counts.fetch(severity).positive? } || "none",
+      counts = CorrectiveFeedbackRule::SEVERITIES.to_h do |severity|
+        [severity, findings.count { |finding| finding[:severity] == severity }]
+      end
+      {total: findings.size,
+       highest_severity: CorrectiveFeedbackRule::SEVERITIES.find { |severity| counts.fetch(severity).positive? } || "none",
        by_severity: counts}
     end
 
@@ -166,12 +160,13 @@ module ActiveImpact
 
     def finding(code, severity, location: nil, evidence: {})
       {code: code, severity: severity, location: location, evidence: evidence,
-       action: ACTIONS.fetch(code.to_sym, ACTIONS.fetch(:analysis_warning))}
+       action: CorrectiveFeedbackRule::ACTIONS.fetch(code.to_sym, CorrectiveFeedbackRule::ACTIONS.fetch(:analysis_warning))}
     end
 
     def sort_key(row)
       location = row[:location] || {}
-      [SEVERITIES.index(row[:severity]), location[:path].to_s, location[:line] || 0, row[:code]]
+      [CorrectiveFeedbackRule::SEVERITIES.index(row[:severity]), location[:path].to_s,
+       location[:line] || 0, row[:code]]
     end
 
     def result_for(findings, complete, worktree_status)
@@ -180,5 +175,6 @@ module ActiveImpact
       return "review_required" if !complete || findings.any? { |row| row[:severity] == "advisory" }
       "clean"
     end
+    private_constant :EXIT_CODES
   end
 end

@@ -33,7 +33,7 @@ RSpec.describe ActiveImpact::Integration::Codex::SessionStart do
   def pending_action
     {"id" => "ai-unmapped_source-#{"a" * 16}", "reason" => "unmapped_source", "decision" => "review",
      "severity" => "advisory", "location" => {"path" => "lib/item.rb", "truncated" => false, "line" => 1},
-     "instruction" => ActiveImpact::Review::ACTIONS.fetch(:unmapped_source),
+     "instruction" => "Add or run a direct spec for this changed source.",
      "next_check" => "add_or_run_direct_spec", "evidence_reference" => "b" * 64}
   end
 
