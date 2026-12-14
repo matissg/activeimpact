@@ -33,7 +33,7 @@ module ActiveImpactBenchmark
       parser = OptionParser.new do |opts|
         opts.banner = "Usage: ruby benchmark/performance.rb --candidate PATH [--reference PATH] --fixture NAME=ROOT ..."
         opts.on("--candidate PATH", "Candidate gem source root") { |path| options[:candidate] = path }
-        opts.on("--reference PATH", "Original gem source root; runs the legacy audit only") { |path| options[:reference] = path }
+        opts.on("--reference PATH", "Original gem source root; profiles audit, snapshot and impact") { |path| options[:reference] = path }
         opts.on("--fixture NAME=ROOT", "Git fixture root; repeat for small, large, nested") { |value| add_fixture(options, value) }
         opts.on("--repetitions N", Integer, "Measured cold processes and warm calls (20)") { |value| options[:repetitions] = value }
         opts.on("--warmup N", Integer, "Unmeasured calls before warm samples (2)") { |value| options[:warmup] = value }
@@ -63,12 +63,13 @@ module ActiveImpactBenchmark
     def profiles(options)
       rows = []
       options[:fixtures].sort.each do |fixture, root|
-        rows << profile("candidate", options[:candidate], fixture, root, "benchmark_audit", options)
-        %w[snapshot impact review session_start].each do |operation|
+        %w[audit snapshot impact review session_start].each do |operation|
           rows << profile("candidate", options[:candidate], fixture, root, operation, options)
         end
         if options[:reference]
-          rows << profile("reference", options[:reference], fixture, root, "benchmark_audit", options)
+          %w[audit snapshot impact].each do |operation|
+            rows << profile("reference", options[:reference], fixture, root, operation, options)
+          end
         end
       end
       rows
@@ -122,10 +123,12 @@ module ActiveImpactBenchmark
     end
 
     def report(options, rows)
-      audits = rows.select { |row| row[:operation] == "benchmark_audit" }.group_by { |row| row[:fixture] }
-      comparisons = audits.transform_values do |group|
-        candidate, reference = group.partition { |row| row[:source] == "candidate" }.map(&:first)
-        {comparable: !reference.nil?, semantic_match: reference && candidate[:signature] == reference[:signature]}
+      comparisons = rows.select { |row| %w[audit snapshot impact].include?(row[:operation]) }
+        .group_by { |row| row[:fixture] }.transform_values do |fixture_rows|
+        fixture_rows.group_by { |row| row[:operation] }.transform_values do |group|
+          candidate, reference = group.partition { |row| row[:source] == "candidate" }.map(&:first)
+          {comparable: !reference.nil?, semantic_match: reference && candidate[:signature] == reference[:signature]}
+        end
       end
       lock = File.binread("#{ENV.fetch("BUNDLE_GEMFILE", "Gemfile")}.lock")
       {schema_version: 1, ruby: RUBY_VERSION, platform: RUBY_PLATFORM, processors: Etc.nprocessors,
@@ -133,7 +136,7 @@ module ActiveImpactBenchmark
        bundle_lock_sha256: Digest::SHA256.hexdigest(lock),
        repetitions: options[:repetitions], warmup: options[:warmup], percentile_method: "nearest rank",
        memory_metric: "child ru_maxrss high-water mark",
-       audit_comparisons: comparisons, results: rows}
+       semantic_comparisons: comparisons, results: rows}
     end
   end
 end

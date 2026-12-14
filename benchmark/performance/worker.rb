@@ -23,6 +23,7 @@ module ActiveImpactBenchmark
       booted = monotonic
       Instrumentation.install
       require "activeimpact"
+      verify_source!
       @operation = Operation.new(@request)
       boot_seconds = monotonic - booted
       warmup_calls = @request.fetch("warmup").times { measure }
@@ -44,6 +45,12 @@ module ActiveImpactBenchmark
        parse_count: Instrumentation.parses, git_open3_calls: Instrumentation.git_open3_calls,
        git_system_calls: Instrumentation.git_system_calls, facts: facts,
        signature: @operation.signature(status, stdout, stderr, facts)}
+    end
+
+    def verify_source!
+      expected = File.expand_path("lib/activeimpact.rb", @source)
+      loaded = $LOADED_FEATURES.any? { |feature| File.expand_path(feature) == expected }
+      raise ArgumentError, "Worker loaded ActiveImpact outside requested source" unless loaded
     end
 
     def monotonic

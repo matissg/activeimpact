@@ -49,8 +49,9 @@ opt-in, offline O4.2 summarizer and synthetic-only study fixture.
 
 ## Performance profiles
 
-Run the public audit benchmark and profile snapshot, impact, review and Codex
-session startup on fixed Git fixtures:
+Run the same CLI audit, snapshot and impact operations against the reference
+and candidate. The candidate also profiles review and Codex session startup
+on fixed Git fixtures:
 
 ```sh
 bundle exec ruby benchmark/performance.rb \
@@ -98,12 +99,14 @@ printf '\n# fixed O4.3 benchmark input\n' >> "$workspace/large/lib/activeimpact/
 With that layout, pass `$workspace/nested/apps/admin` as the nested fixture
 root. Keep the results file outside the checkout.
 
-The reference source runs only the legacy `benchmark/audit.rb` operation.
-Snapshot, impact, review and session startup have no alpha.4 equivalent, so
-their report rows are candidate-only baselines. Exact audit report signatures
-must match before those timings are treated as comparable. Every operation must
-return a complete result, and all samples must have the same normalized result
-signature.
+Each worker invokes the analyzer CLI from the requested source root, using the
+same bundle, fixture, machine and command options. Reference and candidate rows
+cover audit, snapshot and impact; review and session startup remain candidate
+profiles. Each signature covers the complete JSON output and compares normalized
+semantics, including completeness, warnings, findings and targets.
+Only version and timing metadata at documented locations is ignored. Every
+operation must return a complete result, and all samples must have the same
+normalized signature.
 
 Cold samples use a fresh Ruby process per repetition. Warm samples use one
 process after the stated unmeasured warm-ups. Both include `GC.start` before
@@ -116,6 +119,42 @@ The results are local measurements, not general performance guarantees.
 
 Keep the generated JSON outside version control. The synthetic timing fixtures
 do not establish performance on a customer application.
+
+### Alpha.5 paired CLI comparison
+
+The full run used 20 measured samples after two warm-ups on Ruby 3.4.9,
+Bundler 4.0.10, Darwin 27.0.0 arm64. Values are reference / candidate; times
+are milliseconds and median (p95), output is median bytes, and RSS is the
+maximum child high-water mark. The final cell is parse calls / Git calls per
+source.
+
+| Fixture / operation | Exact match | Cold process ms | Cold analysis ms | Warm analysis ms | Startup ms | Output bytes | Peak RSS MB | Parses / Git calls |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small / audit | intentional change | 174.7 (189.8) / 174.6 (179.5) | 35.9 (45.7) / 36.1 (37.2) | 21.0 (28.9) / 20.8 (21.2) | 138.8 (145.3) / 138.3 (140.6) | 8208 / 8156 | 36.5 / 36.5 | 13/2 / 13/2 |
+| Small / snapshot | intentional change | 168.3 (171.8) / 169.4 (180.2) | 30.6 (31.5) / 31.1 (34.1) | 20.8 (22.1) / 20.6 (20.8) | 137.9 (141.2) / 137.9 (148.6) | 2003 / 1971 | 35.4 / 35.5 | 13/2 / 13/2 |
+| Small / impact | intentional change | 200.2 (209.2) / 207.1 (211.3) | 62.4 (66.7) / 68.9 (72.4) | 49.0 (51.8) / 49.1 (52.3) | 137.9 (142.7) / 138.0 (140.0) | 3824 / 3677 | 35.8 / 36.9 | 14/5 / 14/5 |
+| Nested / audit | yes | 173.2 (182.9) / 172.8 (176.9) | 33.9 (37.5) / 33.8 (34.0) | 19.7 (20.0) / 19.7 (20.1) | 139.3 (144.4) / 138.9 (141.0) | 3335 / 3335 | 36.1 / 36.1 | 3/2 / 3/2 |
+| Nested / snapshot | yes | 168.6 (182.5) / 167.9 (171.5) | 28.7 (34.3) / 28.8 (29.9) | 19.6 (19.9) / 19.7 (19.9) | 139.0 (153.6) / 139.1 (142.6) | 1973 / 1973 | 35.2 / 35.3 | 3/2 / 3/2 |
+| Nested / impact | yes | 201.1 (206.0) / 205.3 (215.7) | 60.8 (63.3) / 66.6 (70.5) | 48.3 (49.3) / 48.2 (49.0) | 139.8 (144.6) / 138.8 (147.3) | 2061 / 2061 | 35.9 / 36.8 | 4/5 / 4/5 |
+| Large / audit | yes | 250.9 (257.3) / 251.1 (262.0) | 99.8 (102.7) / 101.0 (104.3) | 82.2 (104.9) / 82.5 (83.9) | 150.6 (154.8) / 150.6 (159.1) | 247384 / 247384 | 44.2 / 43.1 | 104/2 / 104/2 |
+| Large / snapshot | yes | 235.7 (244.5) / 237.8 (249.7) | 96.2 (103.9) / 98.4 (102.7) | 83.9 (86.6) / 85.0 (85.8) | 138.4 (141.5) / 139.0 (147.1) | 3626 / 3626 | 42.6 / 42.5 | 104/2 / 104/2 |
+| Large / impact | yes | 270.5 (301.4) / 277.6 (283.7) | 129.3 (146.9) / 135.5 (138.1) | 115.2 (117.4) / 111.1 (112.8) | 141.2 (154.5) / 141.5 (145.4) | 91447 / 91447 | 42.8 / 44.7 | 105/5 / 105/5 |
+
+All large and nested semantic signatures matched. The three small-fixture
+differences are the expected constant-resolution improvement: the candidate
+resolves the literal Array#join name Plugins::Current, adds its graph edge,
+removes the unresolved const_get warning, and moves the file from
+without-references to dynamic-only. The impact target set is unchanged. No
+semantic fields were filtered to make this comparison pass.
+
+The lockfile SHA-256 was
+8bfa124e17aac5cc62020cc784722a0291a3d401d15ceb2637d581f5ffed09af. The
+reference and candidate lib/ source digests were
+cd2ec307bce4678b71f343212c85b6771cff31143e622aea40d2f786cb288791 and
+ff292a2682cf759565c10d947d1f1c3e76bd4cbe68372bfee7ed9fa548bd07c9. The full
+JSON report stays outside the checkout.
+
+The earlier O4.3 measurements below retain their original values and legacy-harness context.
 
 ### O4.3 result and decision
 
@@ -137,9 +176,12 @@ matched in all three paired audit profiles. Timings do not show a reliable
 overall speedup: small, nested, and large medians moved slightly upward, and
 p95 varied by fixture.
 
-The O4.3 candidate-only profiles cover operations without an alpha.4 counterpart.
-Each time is median (p95) in milliseconds; parse and Git counts are per warm
-invocation. Fixture sizes are the indexed Ruby file counts from the audit.
+The table below preserves the historical O4.3 candidate-only values. At that
+time, alpha.4 was profiled through a legacy audit-only harness. The current
+protocol pairs audit, snapshot and impact; only review and session startup are
+candidate-only. Each time is median (p95) in milliseconds; parse and Git counts
+are per warm invocation. Fixture sizes are the indexed Ruby file counts from
+the audit.
 
 | Fixture (Ruby files) | Operation | Cold analysis | Cold Ruby process wall | Warm analysis | Output bytes | Peak RSS MB | Parses / Git calls |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |

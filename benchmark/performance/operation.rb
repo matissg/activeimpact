@@ -15,7 +15,7 @@ module ActiveImpactBenchmark
 
     def perform
       case @request.fetch("operation")
-      when "benchmark_audit" then benchmark_audit
+      when "audit" then cli(["audit", @root, "--json"])
       when "snapshot" then cli(["snapshot", @root, "--json"])
       when "impact" then cli(["impact", "--base", "HEAD", "--json"])
       when "review" then cli(["review", "--base", "HEAD", "--json"])
@@ -25,13 +25,7 @@ module ActiveImpactBenchmark
     end
 
     def signature(status, stdout, stderr, facts)
-      value = if @request.fetch("operation") == "benchmark_audit"
-        Instrumentation.last_report
-      else
-        JSON.parse(stdout)
-      end
-      value = value.reject { |key, _| %w[version analyzer_version seconds].include?(key.to_s) } if value.is_a?(Hash)
-      Digest::SHA256.hexdigest(JSON.generate([normalize(value), normalize(facts)]))
+      Digest::SHA256.hexdigest(JSON.generate([normalize(JSON.parse(stdout)), normalize(facts)]))
     rescue JSON::ParserError
       Digest::SHA256.hexdigest(JSON.generate([status, stdout, stderr, facts]))
     end
@@ -48,16 +42,6 @@ module ActiveImpactBenchmark
     end
 
     private
-
-    def benchmark_audit
-      output = StringIO.new
-      previous = ARGV.dup
-      ARGV.replace([@root])
-      capture(output) { load File.expand_path("../audit.rb", __dir__) }
-      [0, output.string, "", report_facts(Instrumentation.last_report || {})]
-    ensure
-      ARGV.replace(previous)
-    end
 
     def cli(arguments)
       if arguments.first == "review"
@@ -104,11 +88,6 @@ module ActiveImpactBenchmark
       $stdout, $stderr = old_stdout, old_stderr
     end
 
-    def report_facts(report)
-      {complete: report[:complete], files: report.fetch(:files, []).size,
-       warnings: report.fetch(:warnings, []).size, edges: report.fetch(:edges, []).size}
-    end
-
     def output_facts(output)
       value = JSON.parse(output)
       complete = value.key?("complete") ? value["complete"] : value.dig("snapshot", "complete")
@@ -127,6 +106,7 @@ module ActiveImpactBenchmark
         value.filter_map do |key, entry|
           next if path.empty? && %w[version analyzer_version seconds].include?(key.to_s)
           next if path == ["architecture"] && key.to_s == "analyzer_version"
+          next if path == ["snapshot"] && key.to_s == "analyzer_version"
           [key, normalize(entry, path + [key.to_s])]
         end.sort.to_h
       when Array then value.map { |entry| normalize(entry, path) }

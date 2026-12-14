@@ -807,9 +807,8 @@ Run `bundle exec rake` for RSpec and Standard Ruby. Build locally with
 `bundle exec rake build`. See [contributing expectations](CODE_OF_CONDUCT.md)
 and the [MIT license](LICENSE.txt).
 
-For the offline, labeled regression corpus and its JSON metrics, see
-[`benchmark/README.md`](benchmark/README.md). To time local audits, run
-`bundle exec ruby -Ilib benchmark/audit.rb /path/to/app /path/to/another`.
-Each JSON line records elapsed analysis time, discovery counts and distinct
-routed controllers. Compare repeated runs on the same working trees. Times
-exclude startup and report writing. Counts alone cannot measure accuracy.
+For the offline, labeled regression corpus and paired performance profiles, see
+[the benchmark README](benchmark/README.md). To audit a local project, run the JSON audit command:
+`bundle exec ruby -Ilib exe/activeimpact audit /path/to/app --json`. This returns
+the complete per-file architecture report. The benchmark workflow compares the
+same CLI audit, snapshot and impact operations across analyzer source roots.
