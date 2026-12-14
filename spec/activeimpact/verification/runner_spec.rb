@@ -30,6 +30,26 @@ RSpec.describe "Project verification" do
     File.readlines(File.join(@root, "steps"), chomp: true)
   end
 
+  def ruby_verify(root_mode:, runner_status: 0, targets: ["spec/services/ordinary_spec.rb"], quality: nil, quality_status: 0)
+    executable("bin/bundle", 'exit "$RUNNER_STATUS"')
+    executable("bin/quality", 'exit "$QUALITY_STATUS"')
+    code = <<~RUBY
+      root = ENV.fetch("ROOT_MODE") == "relative" ? "." : Dir.pwd
+      changes = Struct.new(:root, :base).new(root, "ref")
+      plan = Struct.new(:targets).new(JSON.parse(ENV.fetch("TARGETS")))
+      result = ActiveImpact::Verification.new(changes, plan, quality: ENV["QUALITY"]).run
+      puts "RETURN=\#{result.inspect}"
+      puts "AFTER_CALL"
+    RUBY
+    lib = File.expand_path("../../../lib", __dir__)
+    env = {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}", "ROOT_MODE" => root_mode,
+           "RUNNER_STATUS" => runner_status.to_s, "QUALITY_STATUS" => quality_status.to_s,
+           "TARGETS" => JSON.generate(targets), "QUALITY" => quality}
+    Bundler.with_unbundled_env do
+      Open3.capture3(env, RbConfig.ruby, "-I#{lib}", "-ractiveimpact/verification", "-e", code, chdir: @root)
+    end
+  end
+
   it "combines committed, staged, unstaged and untracked paths relative to a nested project" do
     write("outside/spec/irrelevant_spec.rb")
     write("shop/app/models/order.rb")
@@ -294,21 +314,27 @@ RSpec.describe "Project verification" do
     expect(error).to include("cannot be combined")
   end
 
-  it "runs a direct verification plan from a relative project root" do
+  it "preserves the Ruby verification process contract for legacy callers" do
     write("spec/services/ordinary_spec.rb")
-    executable("bin/bundle", 'printf "%s\n" "$@" >> steps')
-    code = <<~RUBY
-      changes = Struct.new(:root, :base).new(".", "ref")
-      plan = Struct.new(:targets).new(["spec/services/ordinary_spec.rb"])
-      ActiveImpact::Verification.new(changes, plan).run
-    RUBY
-    lib = File.expand_path("../../../lib", __dir__)
-    output, error, status = Bundler.with_unbundled_env do
-      Open3.capture3({"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"}, RbConfig.ruby,
-        "-I#{lib}", "-ractiveimpact/verification", "-e", code, chdir: @root)
+    %w[relative absolute].each do |root_mode|
+      output, error, status = ruby_verify(root_mode: root_mode)
+      expect(status).to be_success, output + error
+      expect(output).to include("RETURN=nil", "AFTER_CALL")
+      expect(error).to be_empty
+
+      output, error, status = ruby_verify(root_mode: root_mode, runner_status: 23)
+      expect(status.exitstatus).to eq(23), output + error
+      expect(output).not_to include("AFTER_CALL")
     end
+
+    output, error, status = ruby_verify(root_mode: "relative", targets: [])
     expect(status).to be_success, output + error
-    expect(steps).to eq(%w[exec rspec spec/services/ordinary_spec.rb])
+    expect(output).to include("No spec targets found", "RETURN=nil", "AFTER_CALL")
+
+    output, error, status = ruby_verify(root_mode: "absolute", quality: "bin/quality", quality_status: 9)
+    expect(status.exitstatus).to eq(9), output + error
+    expect(output).not_to include("AFTER_CALL")
+    expect(error).to include("Failed to run bin/quality")
   end
 
   it "rechecks targets after preparation and skips execution if a spec was removed or redirected" do

@@ -60,6 +60,10 @@ module ActiveImpact
     def targets: () -> Array[String]
   end
 
+  interface _VerificationReceipt
+    def write: (Hash[Symbol, untyped]) -> bool
+  end
+
   class Audit
     def initialize: (String root) -> void
     def report: () -> Hash[Symbol, untyped]
@@ -67,8 +71,12 @@ module ActiveImpact
   end
 
   class Verification
-    def initialize: (_VerificationProject changes, _SpecTargets plan, ?quality: String?, ?prepare: String?, ?coverage: bool) -> void
+    def initialize: (_VerificationProject changes, _SpecTargets plan, ?quality: String?, ?prepare: String?,
+      ?coverage: bool, ?impact: bool, ?fingerprint_policy: Hash[Symbol, untyped]?,
+      ?size_outcome: Hash[Symbol, untyped], ?recommendation: Hash[Symbol, untyped],
+      ?receipt: _VerificationReceipt?) -> void
     def run: () -> void
+    def run_for_cli: () -> Integer
 
     class HostRequest
       attr_reader base: String

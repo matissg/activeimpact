@@ -22,11 +22,17 @@ module ActiveImpact
       @fingerprint = WorktreeFingerprint.new(changes, targets: plan.targets,
         options: {coverage: coverage, impact: impact}, policy: fingerprint_policy,
         hooks: {quality: quality, prepare: prepare})
-      @state_store = StateStore.new(@fingerprint.project_id, @fingerprint.worktree_id, root: changes.root) if changes.respond_to?(:root)
+      @state_store = StateStore.new(@fingerprint.project_id, @fingerprint.worktree_id, root: changes.root) if
+        @fingerprint.project_id
       @steps = %i[quality preparation rspec].to_h { |step| [step, step_result("skipped")] }
     end
 
     def run
+      status = run_for_cli
+      exit(status) unless status.zero?
+    end
+
+    def run_for_cli
       start = @fingerprint.capture
       save_state(status: "running", start: start.to_h)
       handle_run
@@ -94,7 +100,8 @@ module ActiveImpact
       failure = @steps.values.find { |step| step[:status] == "failed" }
       return failure[:exit_status] || 1 if failure
       return 1 if @size_outcome.fetch(:status) == "failed" || @run_error
-      return 1 if @steps[:rspec][:status] != "skipped" && %w[stale unknown].include?(@freshness)
+      return 1 if (@receipt || @fingerprint.project_id) && @steps[:rspec][:status] != "skipped" &&
+        %w[stale unknown].include?(@freshness)
       return 1 if @receipt_write_failed
       0
     end
