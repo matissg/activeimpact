@@ -5,16 +5,13 @@ require "tmpdir"
 require_relative "hook_input"
 require_relative "hook_output"
 require_relative "task_context"
+require_relative "turn_hook"
 
 module ActiveImpact
   module Integration
     module Codex
       class PermissionRequest
-        ENABLE_ENV = "ACTIVEIMPACT_CODEX_STOP_HOOKS"
-        SCOPE_ENV = "ACTIVEIMPACT_CODEX_STOP_SCOPE"
-        VERSION_ENV = "ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION"
         MAX_RUNTIME = 2
-        PERMISSION_MODES = %w[acceptEdits].freeze
         MESSAGES = {
           unknown_version: "ActiveImpact permission hook version is unknown; approval tracking is unavailable.",
           invalid_scope: "ActiveImpact cannot verify this permission request's scope; review this turn manually.",
@@ -27,11 +24,11 @@ module ActiveImpact
         end
 
         def run
-          return 0 unless enabled?
-          return fallback(MESSAGES.fetch(:unknown_version)) unless supported_version?
+          return 0 unless TurnHook.enabled?(@env)
+          return fallback(MESSAGES.fetch(:unknown_version)) unless TurnHook.supported_version?(@env)
           payload = HookInput.parse(@input)
-          return 0 unless payload.is_a?(Hash) && payload["hook_event_name"] == "PermissionRequest"
-          return 0 unless PERMISSION_MODES.include?(payload["permission_mode"])
+          return 0 unless TurnHook.event?(payload, "PermissionRequest")
+          return 0 unless TurnHook.implementation_permission?(payload)
           return fallback(MESSAGES.fetch(:invalid_scope)) unless supported_payload?(payload)
           Timeout.timeout(MAX_RUNTIME) { record_request(payload) }
         rescue Timeout::Error
@@ -42,19 +39,8 @@ module ActiveImpact
 
         private
 
-        def enabled?
-          @env[ENABLE_ENV] == "1" && @env[SCOPE_ENV] == "implementation"
-        end
-
-        def supported_version?
-          @env[VERSION_ENV] == "1"
-        end
-
         def supported_payload?(payload)
-          PERMISSION_MODES.include?(payload["permission_mode"]) &&
-            [payload["session_id"], payload["turn_id"]].all? { |id| HookInput.identifier?(id) } &&
-            payload["tool_name"].is_a?(String) && payload["tool_name"].valid_encoding? &&
-            payload["cwd"].is_a?(String) && payload["cwd"].valid_encoding?
+          TurnHook.valid_identity?(payload) && payload["tool_name"].is_a?(String) && payload["tool_name"].valid_encoding?
         end
 
         def record_request(payload)
@@ -74,8 +60,7 @@ module ActiveImpact
           HookOutput.write(@output, {systemMessage: message})
         end
 
-        private_constant :ENABLE_ENV, :SCOPE_ENV, :VERSION_ENV, :MAX_RUNTIME,
-          :PERMISSION_MODES, :MESSAGES
+        private_constant :MAX_RUNTIME, :MESSAGES
       end
     end
   end

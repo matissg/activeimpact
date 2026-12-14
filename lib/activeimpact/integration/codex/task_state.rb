@@ -6,7 +6,8 @@ require "time"
 require "tmpdir"
 require_relative "session_state_rules"
 require_relative "task_state_rules"
-require_relative "private_state_file"
+require_relative "../private_state_file"
+require_relative "state_path"
 
 module ActiveImpact
   module Integration
@@ -99,8 +100,9 @@ module ActiveImpact
         private
 
         def state_file(root, project_id, worktree_id, scope_id, temp_root)
-          PrivateStateFile.new(root: root, project_id: project_id, worktree_id: worktree_id,
-            scope_id: scope_id, temp_root: temp_root, namespace: :task)
+          PrivateStateFile.new(root: root,
+            relative_path: StatePath.for(project_id: project_id, worktree_id: worktree_id,
+              scope_id: scope_id, namespace: :task), temp_root: temp_root)
         end
 
         def read_record(file, kind)

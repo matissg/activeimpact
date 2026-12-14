@@ -8,16 +8,13 @@ require_relative "task_context"
 require_relative "task_state"
 require_relative "stop_assessment"
 require_relative "stop_decision"
+require_relative "turn_hook"
 
 module ActiveImpact
   module Integration
     module Codex
       class Stop
-        ENABLE_ENV = "ACTIVEIMPACT_CODEX_STOP_HOOKS"
-        SCOPE_ENV = "ACTIVEIMPACT_CODEX_STOP_SCOPE"
-        VERSION_ENV = "ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION"
         MAX_RUNTIME = 2.5
-        PERMISSION_MODES = %w[acceptEdits].freeze
         MESSAGES = {
           unknown_version: "ActiveImpact Stop hook version is unknown; no continuation was requested.",
           invalid_scope: "ActiveImpact cannot verify this implementation turn's scope; no continuation was requested.",
@@ -30,11 +27,11 @@ module ActiveImpact
         end
 
         def run
-          return 0 unless enabled?
-          return fallback(MESSAGES.fetch(:unknown_version)) unless supported_version?
+          return 0 unless TurnHook.enabled?(@env)
+          return fallback(MESSAGES.fetch(:unknown_version)) unless TurnHook.supported_version?(@env)
           payload = HookInput.parse(@input)
-          return 0 unless payload.is_a?(Hash) && payload["hook_event_name"] == "Stop"
-          return 0 unless PERMISSION_MODES.include?(payload["permission_mode"])
+          return 0 unless TurnHook.event?(payload, "Stop")
+          return 0 unless TurnHook.implementation_permission?(payload)
           return fallback(MESSAGES.fetch(:invalid_scope)) unless supported_payload?(payload)
           Timeout.timeout(MAX_RUNTIME) { process(payload) }
         rescue Timeout::Error
@@ -45,19 +42,8 @@ module ActiveImpact
 
         private
 
-        def enabled?
-          @env[ENABLE_ENV] == "1" && @env[SCOPE_ENV] == "implementation"
-        end
-
-        def supported_version?
-          @env[VERSION_ENV] == "1"
-        end
-
         def supported_payload?(payload)
-          PERMISSION_MODES.include?(payload["permission_mode"]) &&
-            [payload["session_id"], payload["turn_id"]].all? { |id| HookInput.identifier?(id) } &&
-            [true, false].include?(payload["stop_hook_active"]) &&
-            payload["cwd"].is_a?(String) && payload["cwd"].valid_encoding?
+          TurnHook.valid_identity?(payload) && [true, false].include?(payload["stop_hook_active"])
         end
 
         def process(payload)
@@ -98,8 +84,7 @@ module ActiveImpact
           HookOutput.write(@output, {systemMessage: message})
         end
 
-        private_constant :ENABLE_ENV, :SCOPE_ENV, :VERSION_ENV, :MAX_RUNTIME,
-          :PERMISSION_MODES, :MESSAGES
+        private_constant :MAX_RUNTIME, :MESSAGES
       end
     end
   end

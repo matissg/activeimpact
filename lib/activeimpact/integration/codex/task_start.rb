@@ -4,9 +4,9 @@ require "timeout"
 require "tmpdir"
 require_relative "../../policy"
 require_relative "../../verification"
-require_relative "../../verification/worktree_fingerprint"
 require_relative "hook_input"
 require_relative "hook_output"
+require_relative "turn_hook"
 require_relative "task_context"
 require_relative "task_state"
 
@@ -14,12 +14,8 @@ module ActiveImpact
   module Integration
     module Codex
       class TaskStart
-        ENABLE_ENV = "ACTIVEIMPACT_CODEX_STOP_HOOKS"
-        SCOPE_ENV = "ACTIVEIMPACT_CODEX_STOP_SCOPE"
-        VERSION_ENV = "ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION"
         MAX_CONTEXT_BYTES = 1_200
         MAX_RUNTIME = 2
-        PERMISSION_MODES = %w[acceptEdits].freeze
         FALLBACK = "ActiveImpact task scope is unavailable; automatic continuation is disabled for this turn."
 
         def initialize(input: $stdin, output: $stdout, env: ENV, temp_root: Dir.tmpdir)
@@ -27,12 +23,12 @@ module ActiveImpact
         end
 
         def run
-          return 0 unless enabled?
-          return fallback("ActiveImpact hook version is unknown; no task scope was recorded.") unless supported_version?
+          return 0 unless TurnHook.enabled?(@env)
+          return fallback("ActiveImpact hook version is unknown; no task scope was recorded.") unless TurnHook.supported_version?(@env)
           payload = HookInput.parse(@input)
-          return 0 unless payload.is_a?(Hash) && payload["hook_event_name"] == "UserPromptSubmit"
-          return 0 unless PERMISSION_MODES.include?(payload["permission_mode"])
-          return fallback(FALLBACK) unless supported_payload?(payload)
+          return 0 unless TurnHook.event?(payload, "UserPromptSubmit")
+          return 0 unless TurnHook.implementation_permission?(payload)
+          return fallback(FALLBACK) unless TurnHook.valid_identity?(payload)
           Timeout.timeout(MAX_RUNTIME) { capture_task(payload) }
         rescue Timeout::Error
           fallback("ActiveImpact task scope timed out; automatic continuation is disabled for this turn.")
@@ -41,19 +37,6 @@ module ActiveImpact
         end
 
         private
-
-        def enabled?
-          @env[ENABLE_ENV] == "1" && @env[SCOPE_ENV] == "implementation"
-        end
-
-        def supported_version?
-          @env[VERSION_ENV] == "1"
-        end
-
-        def supported_payload?(payload)
-          PERMISSION_MODES.include?(payload["permission_mode"]) && HookInput.identifier?(payload["session_id"]) &&
-            HookInput.identifier?(payload["turn_id"]) && payload["cwd"].is_a?(String) && payload["cwd"].valid_encoding?
-        end
 
         def capture_task(payload)
           context = TaskContext.new(payload: payload, temp_root: @temp_root)
@@ -102,8 +85,7 @@ module ActiveImpact
           HookOutput.write(@output, {systemMessage: message})
         end
 
-        private_constant :ENABLE_ENV, :SCOPE_ENV, :VERSION_ENV, :MAX_CONTEXT_BYTES,
-          :MAX_RUNTIME, :PERMISSION_MODES, :FALLBACK
+        private_constant :MAX_CONTEXT_BYTES, :MAX_RUNTIME, :FALLBACK
       end
     end
   end

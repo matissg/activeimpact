@@ -8,7 +8,8 @@ require_relative "../../policy"
 require_relative "../../verification"
 require_relative "hook_input"
 require_relative "hook_output"
-require_relative "project_root"
+require_relative "../project_root"
+require_relative "../worktree_identity"
 require_relative "session_state"
 
 module ActiveImpact
@@ -56,7 +57,7 @@ module ActiveImpact
         def capture_scope(root, payload)
           base = FRESH_SOURCES.include?(payload.fetch("source")) ? @env["ACTIVEIMPACT_BASE"] : "HEAD"
           changes = Changes.new(root: root, base: base)
-          index = Verification::WorktreeFingerprint.new(changes, targets: [], options: {}, policy: nil)
+          index = WorktreeIdentity.for(changes)
           state = session_state(root, index, payload.fetch("session_id"))
           return recover(state) if RECOVERY_SOURCES.include?(payload.fetch("source"))
           capture_start(state, changes, payload.fetch("session_id"))

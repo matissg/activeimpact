@@ -5,7 +5,8 @@ require "json"
 require "time"
 require "tmpdir"
 require_relative "session_state_rules"
-require_relative "private_state_file"
+require_relative "../private_state_file"
+require_relative "state_path"
 
 module ActiveImpact
   module Integration
@@ -18,8 +19,9 @@ module ActiveImpact
         def initialize(root:, project_id:, worktree_id:, session_id:, temp_root: Dir.tmpdir, clock: -> { Time.now.utc })
           @clock = clock
           @session_digest = Digest::SHA256.hexdigest(session_id)
-          @file = PrivateStateFile.new(root: root, project_id: project_id, worktree_id: worktree_id,
-            scope_id: session_id, temp_root: temp_root, namespace: :session)
+          @file = PrivateStateFile.new(root: root,
+            relative_path: StatePath.for(project_id: project_id, worktree_id: worktree_id,
+              scope_id: session_id, namespace: :session), temp_root: temp_root)
           @path = @file.path
         end
 
