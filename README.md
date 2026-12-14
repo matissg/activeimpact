@@ -779,7 +779,8 @@ the Rails project has views.
 Use singular nouns for new namespace segments, such as
 `ActiveImpact::Integration`. Preserve established names like
 `ActiveImpact::Commands` and the `commands/` require paths as compatibility
-interfaces; do not create a plural namespace alongside them.
+interfaces; the command namespace is being migrated to a singular canonical
+path with those names retained as shims.
 
 Use symbols for finite identifiers owned by Ruby code, including internal hash
 keys and private decisions. Keep strings for text and data, and preserve public
@@ -806,6 +807,14 @@ path stays available.
 Run `bundle exec rake` for RSpec and Standard Ruby. Build locally with
 `bundle exec rake build`. See [contributing expectations](CODE_OF_CONDUCT.md)
 and the [MIT license](LICENSE.txt).
+
+For an opt-in two-worker full RSpec run, use
+`ruby bin/agent/parallel_rspec.rb [--seed N]`. It requires a clean committed
+tree, creates two isolated temporary worktrees, and removes them on completion.
+New spec files are discovered automatically and receive a default timing weight
+until the timing manifest is refreshed. `bundle exec rake` remains the serial
+full-suite and Standard Ruby check; `activeimpact verify` continues to run its
+selected RSpec targets in one process. The parallel runner is not part of CI.
 
 For the offline, labeled regression corpus and paired performance profiles, see
 [the benchmark README](benchmark/README.md). To audit a local project, run the JSON audit command:

@@ -122,11 +122,14 @@ RSpec.describe "activeimpact policy" do
 
     invalid.each do |source|
       write(".activeimpact.yml", source)
-      _output, error, status = cli("check-size")
-      expect(status).not_to be_success
-      expect(error).to include("policy")
-      expect(error).not_to include("private-marker")
+      expect { ActiveImpact::Policy.new(Struct.new(:root).new(@root)) }.to raise_error(ArgumentError, /policy/i)
     end
+
+    write(".activeimpact.yml", "version: 1\nlimits:\n  method: 'private-marker'\n")
+    _output, error, status = cli("check-size")
+    expect(status).not_to be_success
+    expect(error).to include("policy")
+    expect(error).not_to include("private-marker")
   end
 
   it "loads a selected safe relative policy and rejects unsafe paths" do
