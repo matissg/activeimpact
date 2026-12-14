@@ -42,7 +42,7 @@ module ActiveImpact
 
     def input_paths
       prefix = git("rev-parse", "--show-prefix").chomp
-      {baseline: project_paths(git("ls-tree", "-r", "--name-only", "-z", "--full-tree", base), prefix),
+      {baseline: baseline_paths(prefix),
        tracked: project_paths(git("ls-files", "--full-name", "-z"), prefix),
        untracked: project_paths(git("ls-files", "--full-name", "--others", "--exclude-standard", "-z"), prefix)}
     end
@@ -67,6 +67,15 @@ module ActiveImpact
 
     def baseline_sources
       @baseline_sources ||= read_blobs
+    end
+
+    def baseline_paths(prefix)
+      key = [root, base, prefix]
+      if @baseline_paths_key != key
+        @baseline_paths = project_paths(git("ls-tree", "-r", "--name-only", "-z", "--full-tree", base), prefix)
+        @baseline_paths_key = key.map { |value| value.dup.freeze }.freeze
+      end
+      @baseline_paths.map(&:dup)
     end
 
     def git(*args, input: "")
