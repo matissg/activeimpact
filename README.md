@@ -8,22 +8,82 @@ Git-backed analysis relies on trusted repository metadata and configuration.
 
 ## Start here
 
-Use Ruby 3.2 or newer. From a checkout of this gem, run `bundle install` and
-`bundle exec activeimpact audit .`. To try the local gem in another project,
-add it to that project's Gemfile and run Bundler.
+Use Ruby 3.2 or newer. The gemspec declares Ruby `>= 3.2.0`. Analysis runs in
+the target project's working directory. It does not boot Rails, need a sibling
+checkout, write global configuration, or require a hosted account.
+
+After alpha.5 is available from RubyGems, add the pinned release to the target
+project's Gemfile:
 
 ```ruby
+source "https://rubygems.org"
+
 group :development, :test do
-  gem "activeimpact", path: "../activeimpact", require: false
+  gem "activeimpact", "= 0.1.0.alpha.5", require: false
 end
 ```
+
+Then install it and check the version from the project root:
+
+```sh
+bundle install
+bundle exec activeimpact version
+```
+
+`require: false` keeps Bundler from loading the gem into the application. The
+`activeimpact` executable is available through `bundle exec` without adding a
+runtime require. For source development, clone this repository and use the
+development commands under [Development](#development).
+
+Run project commands from the target project's root, including when a Rails
+application is nested inside a larger checkout. Plain Ruby and Rails analysis
+use the same CLI and do not load application code:
+
+```sh
+# Plain Ruby project
+bundle exec activeimpact inspect lib/catalog.rb --json --summary
+bundle exec activeimpact review --base origin/main --json --summary
+
+# Rails application or API-only application
+cd /path/to/rails-app
+bundle exec activeimpact inspect app/services/orders/submit.rb --json --summary
+bundle exec activeimpact impact --base origin/main --explain --json --summary
+```
+
+`review`, `plan`, `impact`, `inspect`, `audit` and `snapshot` are local
+analysis. They do not execute project hooks or tests. `verify` is the command
+that runs the selected RSpec files and any hooks you explicitly provide. Treat
+that boundary as a trust decision: run `verify` only in a project whose code
+and configured hooks you trust.
+
+To move from alpha.4, change the Gemfile constraint to alpha.5 and run:
+
+```sh
+bundle update activeimpact
+bundle exec activeimpact version
+```
+
+The version 1 `.activeimpact.yml` policy needs no conversion. Existing alpha.4
+architecture snapshots remain readable; comparisons report the analyzer
+version change, so save a new snapshot when you need a baseline produced by the
+same analyzer version. Alpha.5 Codex hooks are opt-in and have no installation
+or project-state migration step for CLI-only users. Adding the gem does not
+install hooks or edit global configuration.
+Alpha releases can change before 1.0, so keep the version constraint explicit.
+The gemspec declares Ruby 3.2 as its minimum; the configured CI matrix targets
+Ruby 3.3.14, 3.4.13 and 4.0.10, so it does not include that minimum. To
+uninstall the gem, remove its Gemfile entry and run `bundle install`. If you
+installed the optional Codex hooks, remove only their event entries and copied
+scripts as described in
+[Verify and uninstall](examples/codex/README.md#verify-and-uninstall).
 
 Run these commands from the project root, even if it is inside a larger Git repository.
 
 ```sh
+report_dir="$(mktemp -d)"
 bundle exec activeimpact scan lib
-bundle exec activeimpact audit --output reports/review-1
-bundle exec activeimpact snapshot --save /tmp/review/before.json
+bundle exec activeimpact audit --output "$report_dir/audit"
+bundle exec activeimpact snapshot --save "$report_dir/before.json"
 bundle exec activeimpact inspect app/services/orders/submit.rb --json
 bundle exec activeimpact plan --base origin/main
 bundle exec activeimpact impact --base origin/main --json
@@ -31,6 +91,12 @@ bundle exec activeimpact impact --base origin/main --explain --format markdown
 bundle exec activeimpact check-size --base origin/main --trusted-policy
 bundle exec activeimpact verify --base origin/main --impact
 ```
+
+Audit reports and saved snapshots stay in the selected directory until you
+remove it. Receipts contain digests and execution statuses, not source text,
+target paths, command output or environment values. Codex hook state is stored
+in the operating system temporary directory with private permissions and
+expires after 12 hours.
 
 Use `activeimpact version` to print the version and `activeimpact COMMAND --help` for options.
 
@@ -96,7 +162,9 @@ The trusted mode is opt-in so existing flag behavior stays compatible.
 
 ## Review a change as structured findings
 
-Run the policy review against an explicit base:
+Use `review` as a read-only dry run for policy findings. It does not execute
+the suggested tests, and there is no separate `--dry-run` option. Run the
+policy review against an explicit base:
 
 ```sh
 bundle exec activeimpact review --base origin/main --json
@@ -116,7 +184,70 @@ grew beyond its allowed size, and `4` means the review could not be completed.
 A clean review only describes this static policy check; run `verify` to execute
 the selected specs. Existing oversized definitions are informational until they
 grow. Possible duplicates, dynamic references and changed sources without a
-mapped spec remain advisory.
+mapped spec remain advisory. A `manual_review` recommendation asks a person to
+choose suitable checks and does not change the command's exit status. Invalid
+input and analysis errors exit `4` for `review`; the other commands return `1`
+for invalid input or analysis failure. `verify` can also return hook or RSpec
+process statuses.
+
+With the default method limit, changing `Catalog#work` from 15 to 16 body lines
+reports `size_growth` and status `3`. This is the relevant summary excerpt from
+the alpha.5 CLI:
+
+```json
+{
+  "result": "policy_failure",
+  "exit_code": 3,
+  "findings": {
+    "total": 1,
+    "omitted": 0,
+    "examples": [
+      {
+        "code": "size_growth",
+        "severity": "error",
+        "location": {"path": "lib/catalog.rb", "line": 2, "definition": "Catalog#work"},
+        "evidence": {"kind": "method", "lines": 16, "limit": 15, "allowed": 15},
+        "action": "Reduce the changed definition to its configured limit before continuing."
+      }
+    ]
+  }
+}
+```
+
+Reduce the body to 15 lines and rerun the same command. The corrected report
+has status `0` and an empty finding list:
+
+```json
+{"result":"clean","exit_code":0,"findings":{"total":0,"omitted":0,"examples":[]}}
+```
+
+A changed `Loader.load` that calls `Object.const_get(name)` without a mapped
+spec produces advisory findings and a `manual_review` recommendation with
+status `2`:
+
+```json
+{
+  "result": "review_required",
+  "exit_code": 2,
+  "recommendation": {"action": "manual_review"},
+  "findings": {
+    "total": 2,
+    "omitted": 0,
+    "examples": [
+      {"code": "unmapped_source", "severity": "advisory", "location": {"path": "lib/loader.rb"}},
+      {"code": "dynamic_reference", "severity": "advisory", "location": {"path": "lib/loader.rb", "line": 3}}
+    ]
+  }
+}
+```
+
+Inspect the code, replace unresolved dynamic dispatch with an explicit
+reference where possible, and add or run an appropriate spec. In the example,
+replacing `Object.const_get(name)` with an explicit `Catalog` reference removes
+the dynamic finding; add a direct spec to map the source. Static analysis
+cannot prove these paths, so review findings always need a person. Review never
+runs the suggested tests. These JSON snippets are summary excerpts; use the
+complete JSON report when you need all locations and evidence.
 
 Review JSON also includes `corrective_feedback`: at most three stable actions
 with a block, review or information decision, a fixed instruction, a structured
@@ -152,19 +283,25 @@ match; changed inputs are `stale`, and incomplete discovery is `unknown`.
 
 `verify` stores its start and finish observations outside the analyzed tree under
 `$TMPDIR/activeimpact/verification/`, separated by hashed repository and
-worktree identifiers. The state records freshness only; it does not certify
-that a hook or test passed. Inputs that change and return to their prior bytes
-entirely between observations cannot be detected. Symlinked inputs are not
-followed and make the identity unknown. Digests do not contain source bytes or
-grant trust by themselves. User-global RSpec options and `SPEC_OPTS` are part of
-the execution environment and are outside this worktree identity.
+worktree identifiers. One owner-only record per worktree is replaced on a later
+run and otherwise remains until temporary files are cleared. The state records
+freshness only; it does not certify that a hook or test passed. Inputs that
+change and return to their prior bytes entirely between observations cannot be
+detected. Symlinked inputs are not followed and make the identity unknown.
+Digests do not contain source bytes or grant trust by themselves. User-global
+RSpec options and `SPEC_OPTS` are part of the execution environment and are
+outside this worktree identity.
 
 ## Workflow for coding agents
 
 Capture a complete architecture baseline before edits, including work already
 present in the checkout. Keep the snapshot outside the project. Compare against
 that same baseline after each meaningful increment; the Git base may include
-older concurrent changes and neither comparison assigns authorship.
+older concurrent changes and neither comparison assigns authorship. Plans
+include every difference between the selected base and worktree: committed,
+staged, unstaged and non-ignored untracked changes. A snapshot is a structural
+observation, not a source backup. For exact change attribution, start from a
+clean worktree.
 
 ````markdown
 <!-- AGENTS.md excerpt; adapt the inspection path to the task. -->
@@ -633,6 +770,11 @@ the Rails project has views.
 ## Development
 
 ### Ruby code organization
+
+Use singular nouns for new namespace segments, such as
+`ActiveImpact::Integration`. Preserve established names like
+`ActiveImpact::Commands` and the `commands/` require paths as compatibility
+interfaces; do not create a plural namespace alongside them.
 
 `ActiveImpact::Audit` owns source discovery, reference resolution and analytical
 evidence. `ActiveImpact::Architecture` builds comparable architecture views

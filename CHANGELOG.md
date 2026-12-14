@@ -7,6 +7,7 @@
 - Format deterministic, bounded corrective actions from review findings and required verification evidence.
 - Add an opt-in, versioned Codex SessionStart adapter with private baseline recovery.
 - Add one bounded, verified Codex continuation with durable cancellation, approval-request suppression and human handoff.
+- Document registry installation, alpha.4 migration, local review and evidence retention; add a typed CLI entry point.
 
 ## 0.1.0.alpha.4
 

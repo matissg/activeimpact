@@ -56,7 +56,10 @@ message to infer task scope or authorization.
   turn, run:
 
   ```sh
-  activeimpact verify --base <base> --trusted-policy --receipt <path>
+  # Replace both values with those provided in the hook context.
+  base_ref='<base from hook context>'
+  receipt_path='<private receipt path from hook context>'
+  activeimpact verify --base "$base_ref" --trusted-policy --receipt "$receipt_path"
   ```
 
   The first path is fresh; after a continuation the fixed reason gives a

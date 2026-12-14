@@ -18,8 +18,10 @@ module ActiveImpact
         evidence          Assess whether existing verification covers the changes
         version           Print the gem version
 
+      Run from the target project root. Only verify runs project hooks or tests.
       Run activeimpact COMMAND --help for options.
     TEXT
+    private_constant :USAGE
 
     def run(args)
       case args
