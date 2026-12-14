@@ -5,9 +5,6 @@ require_relative "comparison_schema"
 module ActiveImpact
   module Architecture
     class ComparisonMetrics
-      METRICS = GROUP_METRIC_FIELDS
-      CATEGORIES = CATEGORY_NAMES
-
       def initialize(baseline, current, files, relationships:)
         @baseline, @current, @files = baseline, current, files
         @links = relationship_changes_by_group(relationships)
@@ -40,7 +37,7 @@ module ActiveImpact
         %i[indexed_files physical_lines methods long_methods].each do |key|
           totals[key] = metric_change(@baseline[:totals][key], @current[:totals][key])
         end
-        CATEGORIES.each { |category| totals[category] = category_changes(category) }
+        CATEGORY_NAMES.each { |category| totals[category] = category_changes(category) }
         totals
       end
 
@@ -78,7 +75,7 @@ module ActiveImpact
           else
             "added"
           end
-          metrics = METRICS.to_h { |key| [key, metric_change(before&.fetch(key), after&.fetch(key))] }
+          metrics = GROUP_METRIC_FIELDS.to_h { |key| [key, metric_change(before&.fetch(key), after&.fetch(key))] }
           row = {status: status, metrics: metrics, baseline_max_method: method_value(before),
                  current_max_method: method_value(after)}
           row[:changed] = @links.key?(name) || changed_group?(row)
