@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "ACTIVEIMPACT_CODEX_SESSION_HOOKS=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_session_start_v1.rb\"",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_SESSION_HOOKS=1 ruby \"$root/.codex/hooks/activeimpact_session_start_v1.rb\"",
             "timeout": 15
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_task_start_v1.rb\"",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_task_start_v1.rb\"",
             "timeout": 3
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_permission_request_v1.rb\"",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_permission_request_v1.rb\"",
             "timeout": 3
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_stop_v1.rb\"",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_stop_v1.rb\"",
             "timeout": 3
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$(git rev-parse --show-toplevel)/.codex/hooks/activeimpact_interrupt_v1.rb\"",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_interrupt_v1.rb\"",
             "timeout": 2
           }
         ]

@@ -8,10 +8,24 @@ cloud orchestration are not covered by this example.
 
 ## Install
 
-1. Install ActiveImpact in the Ruby environment used by the project.
-2. Copy `v1/session_start.rb`, `v1/task_start.rb`, `v1/permission_request.rb`,
-   `v1/stop.rb`, and `v1/interrupt.rb` into `.codex/hooks/` in the Git worktree.
-   Keep the scripts inside the trusted project.
+1. Install ActiveImpact in the project's Gemfile and run `bundle install`.
+2. Copy the five scripts from the installed gem. They use the exact filenames
+   referenced by `hooks.json`:
+
+   ```sh
+   gem_root="$(bundle exec ruby -e 'print Gem::Specification.find_by_name("activeimpact").full_gem_path')"
+   mkdir -p .codex/hooks
+   cp "$gem_root/examples/codex/v1/activeimpact_session_start_v1.rb" .codex/hooks/
+   cp "$gem_root/examples/codex/v1/activeimpact_task_start_v1.rb" .codex/hooks/
+   cp "$gem_root/examples/codex/v1/activeimpact_permission_request_v1.rb" .codex/hooks/
+   cp "$gem_root/examples/codex/v1/activeimpact_stop_v1.rb" .codex/hooks/
+   cp "$gem_root/examples/codex/v1/activeimpact_interrupt_v1.rb" .codex/hooks/
+   ```
+
+   Keep the scripts inside the trusted project. These names replace the earlier
+   unprefixed names (`session_start.rb`, `task_start.rb`, `permission_request.rb`,
+   `stop.rb`, and `interrupt.rb`); remove those old copies when upgrading. The
+   hooks resolve ActiveImpact through the project bundle from the Git root.
 3. If `.codex/hooks.json` already exists, merge only the `SessionStart` entry
    for session context. For one-retry correction, also merge
    `UserPromptSubmit`, `PermissionRequest`, `Stop`, and `Interrupt` for
@@ -100,5 +114,8 @@ implementation turn gets separate task state; no raw session or turn identifier
 is printed.
 
 To uninstall, remove only the ActiveImpact event entries and copied scripts.
-Leave other hook entries intact. Expired state is removed when read; no
-user-global hook or Codex configuration is changed.
+Remove `activeimpact_session_start_v1.rb`, `activeimpact_task_start_v1.rb`,
+`activeimpact_permission_request_v1.rb`, `activeimpact_stop_v1.rb`, and
+`activeimpact_interrupt_v1.rb`; leave other hook entries and scripts intact.
+Expired state is removed when read; no user-global hook or Codex configuration
+is changed.

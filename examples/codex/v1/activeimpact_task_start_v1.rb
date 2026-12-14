@@ -5,8 +5,10 @@ require "json"
 exit 0 unless ENV["ACTIVEIMPACT_CODEX_STOP_HOOKS"] == "1" && ENV["ACTIVEIMPACT_CODEX_STOP_SCOPE"] == "implementation"
 
 begin
+  require "bundler"
+  Bundler.setup
   require "activeimpact/integration/codex/task_start"
-rescue LoadError
+rescue LoadError, Bundler::BundlerError
   puts JSON.generate(systemMessage: "ActiveImpact is unavailable; this implementation turn has no verified scope.")
   exit 0
 end

@@ -1,78 +1,120 @@
 # frozen_string_literal: true
 
 require "json"
-require "rubygems/package"
-require "open3"
-require "rbconfig"
-require "stringio"
-require "tmpdir"
-require_relative "../../../support/repository"
+require_relative "../../../support/installed_codex_package"
 
-RSpec.describe "ActiveImpact Codex example packaging" do
-  include_context "a local project"
+RSpec.describe "ActiveImpact Codex gem installation" do
+  let(:source_root) { File.expand_path("../../../../", __dir__) }
+  let(:installation) { @installation ||= IsolatedActiveImpactGem.new(source_root) }
+  let(:consumer) { @consumer ||= InstalledCodexConsumer.new(installation) }
 
-  it "ships the documented adapter and hook configuration in the gem" do
-    root = File.expand_path("../../../../", __dir__)
-    specification = Dir.chdir(root) { Gem::Specification.load(File.join(root, "activeimpact.gemspec")) }
-    hooks = JSON.parse(File.read(File.join(root, "examples/codex/v1/hooks.json")))
+  after { @installation&.cleanup }
 
-    Dir.mktmpdir("activeimpact-package-") do |directory|
-      output = StringIO.new
-      previous, $stdout = $stdout, output
-      path = File.join(directory, "activeimpact.gem")
-      Gem::Package.build(specification, true, false, path)
-      packaged = Gem::Package.new(path).spec.files
+  it "packages the exact versioned hook filenames referenced by its installed configuration" do
+    commands = packaged_hooks.fetch("hooks").values.flat_map do |entries|
+      entries.map { |entry| entry.fetch("hooks").first.fetch("command").match(%r{hooks/([^"]+\.rb)}).captures.first }
+    end
+    expect(commands).to match_array(%w[activeimpact_session_start_v1.rb activeimpact_task_start_v1.rb
+      activeimpact_permission_request_v1.rb activeimpact_stop_v1.rb activeimpact_interrupt_v1.rb])
+    expect(installation.files).to include("examples/codex/README.md", "examples/codex/v1/hooks.json",
+      "examples/codex/v1/activeimpact_session_start_v1.rb", "examples/codex/v1/activeimpact_task_start_v1.rb",
+      "examples/codex/v1/activeimpact_permission_request_v1.rb", "examples/codex/v1/activeimpact_stop_v1.rb",
+      "examples/codex/v1/activeimpact_interrupt_v1.rb")
+    expect(installation.files).not_to include("examples/codex/v1/session_start.rb", "examples/codex/v1/task_start.rb",
+      "examples/codex/v1/permission_request.rb", "examples/codex/v1/stop.rb", "examples/codex/v1/interrupt.rb")
+  end
 
-      expect(packaged).to include("examples/codex/README.md", "examples/codex/v1/hooks.json",
-        "examples/codex/v1/session_start.rb", "examples/codex/v1/task_start.rb",
-        "examples/codex/v1/permission_request.rb", "examples/codex/v1/stop.rb",
-        "examples/codex/v1/interrupt.rb", "lib/activeimpact/integration/codex/permission_request.rb",
-        "lib/activeimpact/integration/codex/task_start.rb",
-        "lib/activeimpact/integration/codex/interrupt.rb", "lib/activeimpact/integration/codex/stop.rb")
-      expect(hooks.fetch("hooks").keys).to include("PermissionRequest")
-    ensure
-      $stdout = previous
+  it "runs the installed README and hook lifecycle without loading from the checkout" do
+    expect(consumer.gem_loaded_path).to eq(installation.gem_root)
+    expect(consumer.gem_loaded_path).not_to start_with("#{source_root}/")
+
+    run_session_start
+    contexts = %w[correction permission cancellation].to_h { |turn| [turn, consumer.task_context("session", turn)] }
+    expect(contexts.values.map(&:first).uniq).to eq([consumer.git_head])
+    expect(Dir.glob(File.join(consumer.state_root, "activeimpact/codex/v1/**/*.json"))).not_to be_empty
+
+    fail_price_verifications(contexts)
+    correction = blocking_stop("correction", contexts)
+    suppress_permission_stop(contexts)
+    cancel_stop(contexts)
+    finish_correction(correction, contexts.fetch("correction"))
+    expect(consumer.gem_specs.filter_map { |state| state["attempt_count"] }.sort).to eq([1, 1])
+  end
+
+  it "uses fixed fallbacks when the installed hook commands cannot load gems" do
+    fallbacks = MissingGemCodexHooks.new(installation, packaged_hooks).run
+    expect_missing_gem_fallbacks(fallbacks)
+  end
+
+  def run_session_start
+    expect_quiet_hook("SessionStart", nil, source: "startup")
+  end
+
+  def fail_price_verifications(contexts)
+    File.write(File.join(consumer.project, "lib/price.rb"), "module Price; def self.v; 2; end; end\n")
+    contexts.each_value do |base, receipt|
+      _output, error, status = consumer.verify(base, receipt)
+      expect(status.exitstatus).to eq(1), error
     end
   end
 
-  it "continues with a clear fallback when the ActiveImpact gem is unavailable" do
-    adapter = File.expand_path("../../../../examples/codex/v1/session_start.rb", __dir__)
-    Dir.mktmpdir("activeimpact-no-gem-") do |directory|
-      input = JSON.generate(hook_event(directory))
-      output, error, status = Open3.capture3({"ACTIVEIMPACT_CODEX_SESSION_HOOKS" => "1", "RUBYOPT" => nil,
-        "BUNDLE_GEMFILE" => nil}, RbConfig.ruby, "--disable-gems", adapter, chdir: directory, stdin_data: input)
-
-      expect([output, error, status.success?]).to eq([
-        "{\"systemMessage\":\"ActiveImpact is unavailable; session context was not loaded.\"}\n", "", true
-      ])
-    end
+  def blocking_stop(turn, contexts)
+    output, error, status = consumer.hook("Stop", "session", turn, stop_hook_active: false)
+    result = JSON.parse(output)
+    expect(status.exitstatus).to eq(0), error
+    expect(error).to eq("")
+    expect(result.fetch("decision")).to eq("block")
+    expect(result.fetch("reason")).to include("--impact --base #{contexts.fetch(turn).first} --trusted-policy")
+    result
   end
 
-  it "keeps task and Stop hooks quiet with fixed fallbacks when the gem is unavailable" do
-    task_start = File.expand_path("../../../../examples/codex/v1/task_start.rb", __dir__)
-    permission_request = File.expand_path("../../../../examples/codex/v1/permission_request.rb", __dir__)
-    stop = File.expand_path("../../../../examples/codex/v1/stop.rb", __dir__)
-    interrupt = File.expand_path("../../../../examples/codex/v1/interrupt.rb", __dir__)
-    env = {"ACTIVEIMPACT_CODEX_STOP_HOOKS" => "1", "ACTIVEIMPACT_CODEX_STOP_SCOPE" => "implementation",
-           "ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION" => "1", "RUBYOPT" => nil, "BUNDLE_GEMFILE" => nil}
-
-    [
-      [task_start, {hook_event_name: "UserPromptSubmit", permission_mode: "acceptEdits"},
-        "{\"systemMessage\":\"ActiveImpact is unavailable; this implementation turn has no verified scope.\"}\n"],
-      [permission_request, {hook_event_name: "PermissionRequest", permission_mode: "acceptEdits"},
-        "{\"systemMessage\":\"ActiveImpact is unavailable; this permission request was not recorded.\"}\n"],
-      [stop, {hook_event_name: "Stop", permission_mode: "acceptEdits"},
-        "{\"systemMessage\":\"ActiveImpact is unavailable; no continuation was requested.\"}\n"],
-      [interrupt, {hook_event_name: "Interrupt", permission_mode: "acceptEdits"}, ""]
-    ].each do |script, payload, expected|
-      output, error, status = Open3.capture3(env, RbConfig.ruby, "--disable-gems", script,
-        chdir: @root, stdin_data: JSON.generate(payload))
-      expect([output, error, status.success?]).to eq([expected, "", true])
-    end
+  def suppress_permission_stop(contexts)
+    _base, receipt = contexts.fetch("permission")
+    expect_quiet_hook("PermissionRequest", "permission", tool_name: "Bash", tool_input: {command: "ignored"})
+    _output, error, status = consumer.verify(contexts.fetch("permission").first, receipt)
+    expect(status.exitstatus).to eq(1), error
+    expect_quiet_hook("Stop", "permission", stop_hook_active: false)
   end
 
-  def hook_event(directory)
-    {hook_event_name: "SessionStart", source: "startup", session_id: "missing-gem-test",
-     cwd: directory, permission_mode: "default"}
+  def cancel_stop(contexts)
+    blocking_stop("cancellation", contexts)
+    expect_quiet_hook("Interrupt", "cancellation")
+    expect_quiet_hook("Stop", "cancellation", stop_hook_active: true)
+  end
+
+  def finish_correction(decision, context)
+    receipt = consumer.receipt_from(decision.fetch("reason"))
+    File.write(File.join(consumer.project, "lib/cart.rb"),
+      "require_relative \"price\"\nmodule Cart; def self.total; Price.v; end; end\n")
+    _output, error, status = consumer.verify(context.first, receipt)
+    expect(status).to be_success, error
+    expect_quiet_hook("Stop", "correction", stop_hook_active: true)
+  end
+
+  def expect_missing_gem_fallbacks(fallbacks)
+    expected = {
+      "SessionStart" => "ActiveImpact is unavailable; session context was not loaded.",
+      "UserPromptSubmit" => "ActiveImpact is unavailable; this implementation turn has no verified scope.",
+      "PermissionRequest" => "ActiveImpact is unavailable; this permission request was not recorded.",
+      "Stop" => "ActiveImpact is unavailable; no continuation was requested."
+    }
+    expected.each do |event, message|
+      output, error, status = fallbacks.fetch(event)
+      expect(status.exitstatus).to eq(0), error
+      expect(error).to eq("")
+      expect(JSON.parse(output)).to eq("systemMessage" => message)
+    end
+    output, error, status = fallbacks.fetch("Interrupt")
+    expect([status.exitstatus, error, output]).to eq([0, "", ""])
+  end
+
+  def expect_quiet_hook(event, turn, **fields)
+    output, error, status = consumer.hook(event, "session", turn, **fields)
+    expect([status.exitstatus, error, output]).to eq([0, "", ""])
+  end
+
+  def packaged_hooks
+    path = File.join(installation.gem_root, "examples/codex/v1/hooks.json")
+    JSON.parse(File.read(path))
   end
 end
