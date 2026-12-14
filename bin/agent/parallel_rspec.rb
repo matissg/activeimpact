@@ -94,7 +94,7 @@ class ActiveImpactParallelRSpec::Runner
     raise "RSpec timings must be an object" unless costs.is_a?(Hash)
     costs.each do |file, seconds|
       value = Float(seconds)
-      raise "invalid timing for #{file}" unless file.start_with?("spec/") && value.finite? && value.positive?
+      raise "invalid timing for #{file}" unless file.start_with?("spec/") && value.finite? && value >= 0
     end
     costs.transform_values { |seconds| Float(seconds) }
   end

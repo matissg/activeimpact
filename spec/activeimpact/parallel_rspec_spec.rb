@@ -14,10 +14,12 @@ RSpec.describe ActiveImpactParallelRSpec::Partition do
   let(:files) { ["spec/slow_spec.rb", "spec/quick_spec.rb", "spec/new_spec.rb", "spec/last_spec.rb"] }
 
   it "balances measured costs deterministically and includes unmeasured files" do
-    partitions = described_class.split(files, costs)
+    weighted_files = files + ["spec/unmeasured_spec.rb"]
+    weighted_costs = costs.merge("spec/new_spec.rb" => 0.0)
+    partitions = described_class.split(weighted_files, weighted_costs)
 
-    expect(partitions).to eq([%w[spec/slow_spec.rb spec/new_spec.rb], %w[spec/quick_spec.rb spec/last_spec.rb]])
-    expect(partitions.flatten.sort).to eq(files.sort)
+    expect(partitions).to eq([%w[spec/slow_spec.rb spec/unmeasured_spec.rb spec/new_spec.rb], %w[spec/quick_spec.rb spec/last_spec.rb]])
+    expect(partitions.flatten.sort).to eq(weighted_files.sort)
   end
 
   it "rejects duplicate, omitted, and empty workers" do
