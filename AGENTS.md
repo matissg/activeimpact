@@ -17,6 +17,25 @@ For substantial refactoring, run $ponytail:ponytail-audit first.
   `commands/` require paths for compatibility. Do not add new plural namespace
   trees or rename existing ones without a compatibility migration.
 
+## Ruby values
+
+Use symbols for Ruby-owned, finite identifiers. Prefer symbol keys in internal
+hashes, keyword arguments, and symbols for private states, events, modes,
+severities, reasons and decisions. Use strings for text and data, including
+paths, class names discovered in source, versions, digests, URLs and messages.
+Preserve external formats and existing public Ruby contracts. Keep JSON, YAML,
+CLI, environment, Git, RSpec and Codex protocol values in their native forms at
+the boundary. Validate external values against a finite allowlist before
+mapping them to internal symbols. Serialize once at the output boundary. Never
+blindly symbolize arbitrary input. Avoid mixed string/symbol lookups and
+repeated conversions in the same internal flow.
+
+For example, private decision data can be `{status: :rejected,
+reason: :stale_receipt}`. Existing public Ruby results that promise
+`"rejected"` must still return strings. JSON must continue to contain the
+documented strings. A private hash indexed by filenames or other data still
+needs string keys.
+
 ## Engineering principles
 
 - Build the smallest complete implementation.

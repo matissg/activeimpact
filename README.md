@@ -776,6 +776,11 @@ Use singular nouns for new namespace segments, such as
 `ActiveImpact::Commands` and the `commands/` require paths as compatibility
 interfaces; do not create a plural namespace alongside them.
 
+Use symbols for finite identifiers owned by Ruby code, including internal hash
+keys and private decisions. Keep strings for text and data, and preserve public
+Ruby results and wire formats. Validate external identifiers against an
+allowlist before mapping them to symbols; never symbolize arbitrary input.
+
 `ActiveImpact::Audit` owns source discovery, reference resolution and analytical
 evidence. `ActiveImpact::Architecture` builds comparable architecture views
 from that evidence. `ActiveImpact::Commands` owns CLI parsing and output for
