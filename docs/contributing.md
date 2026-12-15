@@ -44,10 +44,16 @@ bundle exec rake
 
 Use `ACTIVEIMPACT_RSPEC_WORKERS=1 bundle exec rake` for the serial suite, or set
 the value to `2` to compare with two workers, or `3` for the default worker count.
-Invalid values fail with a message. `bundle exec rake spec SPEC=spec/path_spec.rb`
-keeps focused work serial. Set `ACTIVEIMPACT_RSPEC_SEED=20261214` to replay a
-seed. GitHub Actions sets one worker for each Ruby matrix job; local timing does
-not replace hosted checks. The developer runner is not shipped in the gem.
+Invalid values fail with a message. Set `ACTIVEIMPACT_RSPEC_SEED=20261214` to
+replay a seed. GitHub Actions sets one worker for each Ruby matrix job.
+
+Full runs accept setup, ordering and display options in `.rspec`, `.rspec-local`
+and `SPEC_OPTS`. They reject filters, dry runs and empty suites. Use
+`bundle exec rake spec SPEC=spec/path_spec.rb` or
+`SPEC_OPTS="-e Price" bundle exec rake spec` for focused work. These tasks run
+serially and do not qualify the full suite.
+
+The developer runner is not shipped in the gem.
 `activeimpact verify` still makes one RSpec invocation for selected targets.
 
 Parallel workers read the current files in the checkout, including staged,

@@ -332,8 +332,9 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
   end
 
   def git_at(root, *args)
-    _output, error, status = Open3.capture3("git", *args, chdir: root)
+    output, error, status = Open3.capture3("git", *args, chdir: root)
     raise error unless status.success?
+    output
   end
 
   def git_worktree_count(root)

@@ -6,11 +6,13 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require "rspec/core"
 require "shellwords"
 require "tmpdir"
 
 module ActiveImpactParallelRSpec
   DEFAULT_WORKERS = 3
+  FULL_SUITE_OPTIONS = %i[libs requires order formatters color color_mode tty full_backtrace profile_examples].freeze
   SUPPORTED_WORKERS = [1, 2, 3].freeze
   TIMING_PATH = "spec/support/rspec_timings.json"
   FORMATTER_PATH = File.expand_path("parallel_rspec_progress_formatter.rb", __dir__)
@@ -28,6 +30,33 @@ module ActiveImpactParallelRSpec
     Integer(value.to_s, 10)
   rescue ArgumentError, TypeError
     raise ArgumentError, "ACTIVEIMPACT_RSPEC_SEED must be an integer (got #{value.inspect})"
+  end
+
+  def self.full_suite_options(root)
+    raise "use bundle exec rake spec for focused runs" if ENV["SPEC"]
+    validate_options(ENV.fetch("SPEC_OPTS", "").shellsplit, "SPEC_OPTS")
+    %w[.rspec .rspec-local].flat_map do |name|
+      path = File.join(root, name)
+      next [] unless File.file?(path)
+      tokens = File.readlines(path).reject { |line| line.lstrip.start_with?("#") }.flat_map(&:shellsplit)
+      validate_options(tokens, name)
+    end
+  end
+
+  def self.validate_options(tokens, source)
+    options = RSpec::Core::Parser.parse(tokens, source)
+    return tokens if options.delete(:files_or_directories_to_run).empty? && (options.keys - FULL_SUITE_OPTIONS).empty?
+    raise ArgumentError, "Rake requires an unfiltered full suite. Remove unsupported options from #{source} " \
+      "or use bundle exec rake spec for focused runs."
+  end
+
+  def self.run_serial(seed)
+    options = full_suite_options(Dir.pwd)
+    options.concat(["--seed", seed.to_s]) if seed
+    RSpec.configuration.fail_if_no_examples = true
+    RSpec::Core::Runner.run(["--options", File::NULL, *options, "--", "spec"])
+  rescue ArgumentError => error
+    abort error.message
   end
 
   def self.worker_environment(root:, name:, home:, temp:)
@@ -115,7 +144,7 @@ class ActiveImpactParallelRSpec::Runner
   end
 
   def prepare(root)
-    reject_filtered_run(root)
+    options = ActiveImpactParallelRSpec.full_suite_options(root)
     files = Dir.glob(File.join(root, "spec", "**", "*_spec.rb"))
     raise "RSpec paths must be regular files" if files.any? { |file| File.symlink?(file) || !File.file?(file) }
     @files = files.map { |file| file.delete_prefix("#{root}/") }.sort_by(&:b)
@@ -123,48 +152,8 @@ class ActiveImpactParallelRSpec::Runner
     @partitions = ActiveImpactParallelRSpec::Partition.split(@files, @costs, worker_count: @worker_count)
     @workspace = Dir.mktmpdir("activeimpact-rspec-", "/tmp")
     raise "temporary workspace is inside the project" if @workspace.start_with?("#{root}/")
-    @options_file = write_rspec_options(root)
-  end
-
-  def reject_filtered_run(root)
-    raise "use bundle exec rake spec for focused runs" if ENV["SPEC"] || !ENV.fetch("SPEC_OPTS", "").empty?
-    options = option_tokens(root)
-    filter = options.find do |option|
-      %w[--only-failures --next-failure --dry-run -e -t].include?(option) ||
-        %w[--tag --example --exclude-pattern --pattern].any? { |prefix| option.start_with?(prefix) }
-    end
-    raise "parallel RSpec requires an unfiltered full suite (found #{filter})" if filter
-  end
-
-  def option_tokens(root)
-    [".rspec", ".rspec-local"].flat_map do |name|
-      path = File.join(root, name)
-      next [] unless File.file?(path)
-      File.readlines(path).reject { |line| line.lstrip.start_with?("#") }.flat_map { |line| Shellwords.split(line) }
-    end
-  end
-
-  def write_rspec_options(root)
-    path = File.join(@workspace, "rspec.options")
-    File.write(path, filtered_rspec_options(root))
-    path
-  end
-
-  def filtered_rspec_options(root)
-    options = []
-    skip_value = false
-    option_tokens(root).each do |value|
-      if skip_value
-        skip_value = false
-      elsif %w[--format -f --out -o].include?(value)
-        skip_value = true
-      elsif value.match?(/\A--(?:format|out)=/) || %w[--color --no-color --force-color --force-colour].include?(value)
-        next
-      else
-        options << Shellwords.escape(value)
-      end
-    end
-    options.join(" ")
+    @options_file = File.join(@workspace, "rspec.options")
+    File.write(@options_file, options.shelljoin)
   end
 
   def run_suite
@@ -523,5 +512,8 @@ if $PROGRAM_NAME == __FILE__
   options = {}
   OptionParser.new { |parser| parser.on("--seed N", Integer) { |seed| options[:seed] = seed } }.parse!
   abort "Unexpected arguments: #{ARGV.join(" ")}" unless ARGV.empty?
+  if ActiveImpactParallelRSpec.worker_count == 1 || !ENV.fetch("SPEC_OPTS", "").empty?
+    exit ActiveImpactParallelRSpec.run_serial(options[:seed])
+  end
   exit ActiveImpactParallelRSpec::Runner.new(seed: options[:seed]).run
 end
