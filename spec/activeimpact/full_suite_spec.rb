@@ -11,7 +11,10 @@ RSpec.describe "Contributor Rake tasks" do
       bin/agent/parallel_rspec.rb bin/agent/parallel_rspec_progress_formatter.rb].each do |path|
       write(path, File.read(File.join(source, path)))
     end
-    write("spec/spec_helper.rb", "LOADED = true\n")
+    write("spec/spec_helper.rb", <<~RUBY)
+      require_relative "../bin/agent/parallel_rspec"
+      LOADED = true
+    RUBY
     write("spec/visible_spec.rb", 'RSpec.describe("Visible", :fast) { it { expect(LOADED).to be(true) } }')
     write("spec/hidden_spec.rb", 'RSpec.describe("Hidden") { it { expect(1).to eq(2) } }')
     commit
@@ -57,6 +60,7 @@ RSpec.describe "Contributor Rake tasks" do
       output, status = rake(workers: workers)
       expect(status.exitstatus).to eq(1), output
       expect(output).to include("2 examples, 1 failure", "hidden_spec.rb")
+      expect(output).not_to include("already initialized constant")
     end
   end
 

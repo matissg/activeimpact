@@ -512,8 +512,5 @@ if $PROGRAM_NAME == __FILE__
   options = {}
   OptionParser.new { |parser| parser.on("--seed N", Integer) { |seed| options[:seed] = seed } }.parse!
   abort "Unexpected arguments: #{ARGV.join(" ")}" unless ARGV.empty?
-  if ActiveImpactParallelRSpec.worker_count == 1 || !ENV.fetch("SPEC_OPTS", "").empty?
-    exit ActiveImpactParallelRSpec.run_serial(options[:seed])
-  end
   exit ActiveImpactParallelRSpec::Runner.new(seed: options[:seed]).run
 end
