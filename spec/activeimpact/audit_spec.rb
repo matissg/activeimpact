@@ -3,7 +3,7 @@
 require "json"
 require "activeimpact/audit"
 require "activeimpact/audit/report_writer"
-require "activeimpact/commands/snapshot"
+require "activeimpact/command/snapshot"
 require_relative "../support/repository"
 
 RSpec.describe "Project audit" do
@@ -219,7 +219,7 @@ RSpec.describe "Project audit" do
     target = File.join(@root, "architecture.json")
     allow(File).to receive(:link).and_raise(Errno::EPERM)
 
-    expect { ActiveImpact::Commands::Snapshot.new.send(:save_snapshot, target, audit.fetch("architecture")) }
+    expect { ActiveImpact::Command::Snapshot.new.send(:save_snapshot, target, audit.fetch("architecture")) }
       .to raise_error(Errno::EPERM)
     expect(File).not_to exist(target)
     expect(Dir.children(@root).grep(/activeimpact-snapshot/)).to be_empty

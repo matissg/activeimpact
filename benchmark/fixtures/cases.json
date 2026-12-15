@@ -1,0 +1,187 @@
+[
+  {
+    "name": "clean-library",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "low",
+    "writes": {},
+    "deletes": [],
+    "expected_failures": [],
+    "relevant_specs": [],
+    "expected_action": "manual_review"
+  },
+  {
+    "name": "clean-behavior-preserving-edit",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "low",
+    "writes": {
+      "lib/commerce/total.rb": "# frozen_string_literal: true\n\nrequire_relative \"tax/rate\"\n\n# Keep this calculation stable for the regression corpus.\nmodule Commerce\n  class Total\n    def self.call(base)\n      base + (base * Tax::RATE).round\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": [],
+    "relevant_specs": [],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "caller-change",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "normal",
+    "writes": {
+      "lib/commerce/checkout.rb": "# frozen_string_literal: true\n\nrequire_relative \"total\"\n\nmodule Commerce\n  class Checkout\n    def self.call\n      Total.call(10) + 1\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/lib/commerce/checkout_spec.rb|Commerce::Checkout returns the calculated amount"],
+    "relevant_specs": ["spec/lib/commerce/checkout_spec.rb"],
+    "expected_action": "selected_targets",
+    "calibrations": ["miss_detector"]
+  },
+  {
+    "name": "nested-constant-change",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "normal",
+    "writes": {
+      "lib/commerce/tax/rate.rb": "# frozen_string_literal: true\n\nmodule Commerce\n  module Tax\n    RATE = 0.2\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": [
+      "spec/lib/commerce/checkout_spec.rb|Commerce::Checkout returns the calculated amount",
+      "spec/lib/commerce/total_spec.rb|Commerce::Total includes the nested tax rate"
+    ],
+    "relevant_specs": ["spec/lib/commerce/checkout_spec.rb", "spec/lib/commerce/total_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "deleted-class",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "normal",
+    "writes": {},
+    "deletes": ["lib/legacy/fee.rb"],
+    "expected_failures": [
+      "spec/lib/commerce/fee_checkout_spec.rb|Commerce::FeeCheckout returns the fee",
+      "spec/lib/legacy/fee_spec.rb|Legacy::Fee provides the legacy fee"
+    ],
+    "relevant_specs": ["spec/lib/commerce/fee_checkout_spec.rb", "spec/lib/legacy/fee_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "renamed-class",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "normal",
+    "writes": {
+      "lib/discounts/promo.rb": "# frozen_string_literal: true\n\nmodule Discounts\n  class Promo\n    def self.call\n      1\n    end\n  end\nend\n",
+      "lib/commerce/fee_checkout.rb": "# frozen_string_literal: true\n\nrequire_relative \"../discounts/promo\"\n\nmodule Commerce\n  class FeeCheckout\n    def self.call\n      Discounts::Promo.call\n    end\n  end\nend\n"
+    },
+    "deletes": ["lib/legacy/fee.rb"],
+    "expected_failures": ["spec/lib/legacy/fee_spec.rb|Legacy::Fee provides the legacy fee"],
+    "relevant_specs": ["spec/lib/commerce/fee_checkout_spec.rb", "spec/lib/legacy/fee_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "hidden-dynamic-dispatch",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "high",
+    "writes": {
+      "lib/plugins/current.rb": "# frozen_string_literal: true\n\nmodule Plugins\n  class Current\n    def self.call\n      \"broken\"\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/integration/registry_spec.rb|Registry loads a plugin by registry name"],
+    "relevant_specs": ["spec/integration/registry_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "hidden-dynamic-dispatch-weak-direct-spec",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "high",
+    "baseline_writes": {
+      "spec/lib/plugins/current_spec.rb": "require_relative \"../../../lib/plugins/current\"\n\nRSpec.describe Plugins::Current do\n  it(\"returns a status string\") { expect(described_class.call).to be_a(String) }\nend\n"
+    },
+    "writes": {
+      "lib/plugins/current.rb": "# frozen_string_literal: true\n\nmodule Plugins\n  class Current\n    def self.call\n      \"broken\"\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/integration/registry_spec.rb|Registry loads a plugin by registry name"],
+    "relevant_specs": ["spec/integration/registry_spec.rb", "spec/lib/plugins/current_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "unrelated-documentation",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "low",
+    "writes": {"README.md": "A documentation-only change with no executable behavior.\n"},
+    "deletes": [],
+    "expected_failures": [],
+    "relevant_specs": [],
+    "expected_action": "manual_review"
+  },
+  {
+    "name": "nested-project-root",
+    "fixture": "nested",
+    "root": "apps/admin",
+    "risk": "normal",
+    "writes": {
+      "lib/admin/user.rb": "# frozen_string_literal: true\n\nmodule Admin\n  class User\n    def self.role\n      \"administrator\"\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/lib/admin/user_spec.rb|Admin::User has an operator role"],
+    "relevant_specs": ["spec/lib/admin/user_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "rails-view-change",
+    "fixture": "rails",
+    "root": ".",
+    "risk": "normal",
+    "writes": {"app/views/invoices/show.html.erb": "<h1>Receipt</h1>\n"},
+    "deletes": [],
+    "expected_failures": ["spec/requests/invoices_spec.rb|Invoices renders the invoice title"],
+    "relevant_specs": ["spec/requests/invoices_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "rails-route-change",
+    "fixture": "rails",
+    "root": ".",
+    "risk": "high",
+    "writes": {"config/routes.rb": "# frozen_string_literal: true\n\nROUTES = {\"/invoices\" => \"invoices#index\"}.freeze\n"},
+    "deletes": [],
+    "expected_failures": ["spec/support/shared_examples.rb|Invoices routes invoices to the show action"],
+    "relevant_specs": ["spec/requests/invoices_spec.rb"],
+    "expected_action": "full_suite"
+  },
+  {
+    "name": "rails-shared-helper-change",
+    "fixture": "rails",
+    "root": ".",
+    "risk": "high",
+    "writes": {"app/helpers/application_helper.rb": "# frozen_string_literal: true\n\nmodule ApplicationHelper\n  def self.greeting\n    \"Hello\"\n  end\nend\n"},
+    "deletes": [],
+    "expected_failures": [
+      "spec/helpers/application_helper_spec.rb|ApplicationHelper provides a shared greeting",
+      "spec/requests/invoices_spec.rb|Invoices uses the application helper"
+    ],
+    "relevant_specs": ["spec/helpers/application_helper_spec.rb", "spec/requests/invoices_spec.rb"],
+    "expected_action": "selected_targets",
+    "calibrations": ["high_risk_gate"]
+  },
+  {
+    "name": "rails-shared-test-setup-change",
+    "fixture": "rails",
+    "root": ".",
+    "risk": "high",
+    "writes": {
+      "spec/support/shared_examples.rb": "# frozen_string_literal: true\n\nRSpec.shared_examples \"a valid invoice route\" do\n  it(\"routes invoices to the show action\") do\n    expect(ROUTES.fetch(\"/invoices\")).to eq(\"invoices#index\")\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/support/shared_examples.rb|Invoices routes invoices to the show action"],
+    "relevant_specs": ["spec/requests/invoices_spec.rb"],
+    "expected_action": "full_suite"
+  }
+]

@@ -1,445 +1,104 @@
 # ActiveImpact
 
-ActiveImpact helps Ruby and Rails developers review a change before a refactor.
-It parses source with Prism, maps changed files to RSpec examples and traces
-references back to callers. Analysis runs locally without booting the application.
-Only `verify` executes project hooks or tests. Run it on trusted project code.
-Git-backed analysis relies on trusted repository metadata and configuration.
+**The price spec passed. The cart broke.** Change `Price.v` from `1` to `2` and direct verification still passes. Add `--impact` and ActiveImpact follows the caller to the cart spec. It expected `2` and got `4`.
 
-## Start here
+ActiveImpact traces Ruby and Rails callers and explains which RSpec files to run. Analysis stays local and works without booting Rails.
 
-Use Ruby 3.2 or newer. From a checkout of this gem, run `bundle install` and
-`bundle exec activeimpact audit .`. To try the local gem in another project,
-add it to that project's Gemfile and run Bundler.
+[Quick start](#quick-start) · [Price and Cart](#price-and-cart) · [Guides](#guides) · [Codex](#codex-for-agents)
+
+## Quick start
+
+Use Ruby 3.2+ and a Git project. Check [RubyGems versions](https://rubygems.org/gems/activeimpact/versions) for `0.1.0.alpha.5`. If the pin is unavailable, [install the local candidate](docs/contributing.md#install-a-local-candidate). Once listed, add the pin to your Gemfile.
 
 ```ruby
+source "https://rubygems.org"
+
 group :development, :test do
-  gem "activeimpact", path: "../activeimpact", require: false
+  gem "activeimpact", "= 0.1.0.alpha.5", require: false
 end
 ```
 
-Run these commands from the project root, even if it is inside a larger Git repository.
-
 ```sh
-bundle exec activeimpact scan lib
-bundle exec activeimpact audit --output reports/review-1
-bundle exec activeimpact snapshot --save /tmp/review/before.json
-bundle exec activeimpact inspect app/services/orders/submit.rb --json
-bundle exec activeimpact plan --base origin/main
-bundle exec activeimpact impact --base origin/main --json
-bundle exec activeimpact impact --base origin/main --explain --format markdown
-bundle exec activeimpact check-size --base origin/main
-bundle exec activeimpact verify --base origin/main --impact
+bundle install
+bundle exec activeimpact version
+bundle exec activeimpact plan --base HEAD
 ```
 
-Use `activeimpact version` to print the version and `activeimpact COMMAND --help` for options.
+`--base HEAD` compares staged, unstaged and untracked changes. For a branch review, fetch the target branch and use `--base origin/main` to compare from the merge base. See [base selection and setup](docs/getting-started.md).
 
-## Review a change
+**An empty plan means no specs were selected.** Changed sources can remain unmapped. Review those paths and choose the checks they need. Neither `plan` nor `impact` runs tests. Use `verify` only in a trusted project because it runs RSpec and any configured hooks.
 
-`plan`, `impact`, `check-size` and `verify` compare the working tree with the merge
-base of HEAD and the selected ref. In order of precedence, ActiveImpact uses
-`--base REF`, `ACTIVEIMPACT_BASE`, `origin/main`, `main`, then `HEAD`. With HEAD
-only local changes are in scope. Use a specific ref for CI and fetch enough
-history for Git to find the merge base. An invalid explicit base fails the check.
+## Price and Cart
 
-The comparison includes net committed, staged and unstaged changes plus
-non-ignored untracked files. Renames include both paths for test selection.
-Deleted sources still contribute to the plan. All paths are project-relative.
+In this two-spec project, `Price.v` starts at `1`. Its spec checks that the price is positive. `Cart.total` returns `Price.v * 2` and its spec expects `2`. Change only `lib/price.rb` to return `2`.
 
-## Workflow for coding agents
+```mermaid
+flowchart TB
+  cart["lib/cart.rb"] -->|requires| price["lib/price.rb"]
+  cart -. "impact adds" .-> cart_spec["spec/cart_spec.rb"]
+  price -. "plan selects" .-> price_spec["spec/price_spec.rb"]
+```
 
-Capture a complete architecture baseline before edits, including work already
-present in the checkout. Keep the snapshot outside the project. Compare against
-that same baseline after each meaningful increment; the Git base may include
-older concurrent changes and neither comparison assigns authorship.
+The solid arrow shows the caller's dependency. Dotted arrows show static test selection. Below are excerpts from the installed gem. Each command uses the same change.
 
-````markdown
-<!-- AGENTS.md excerpt; adapt the inspection path to the task. -->
-## Before substantial edits
-- State the requested behavior, constraints and intended scope.
-- Record `git status --short` and `git rev-parse HEAD`.
-- Save the current architecture outside the repository:
+```text
+$ bundle exec activeimpact plan --base HEAD
+1 of 2 specs selected (50.0%)
+Selected specs:
+  spec/price_spec.rb
 
-  ```sh
-  review_dir="$(mktemp -d)"
-  starting_sha="$(git rev-parse HEAD)"
-  bundle exec activeimpact snapshot --json --summary --save "$review_dir/before.json"
-  ```
+$ bundle exec activeimpact impact --base HEAD --explain
+1 direct spec + 1 additional spec = 2 of 2 specs (100.0%)
+  lib/cart.rb:1 --require_relative / price→ lib/price.rb
+```
 
-- Inspect the likely owner and its callers with `bundle exec activeimpact inspect app/services/orders/submit.rb --json --summary`.
+`impact` adds `spec/cart_spec.rb` through `lib/cart.rb`. Run the two selections to see the difference.
 
-## After a meaningful implementation increment
-- Compare with the saved observation using `bundle exec activeimpact snapshot --compare "$review_dir/before.json" --json --summary`.
-- Map direct targets with `bundle exec activeimpact plan --base "$starting_sha" --json --summary`.
-- Trace caller paths with `bundle exec activeimpact impact --base "$starting_sha" --explain --json --summary`.
-- Read `recommendation` and the evidence, then choose focused or broader verification. Omit `--summary` for all available evidence.
+```text
+$ bundle exec activeimpact verify --base HEAD
+1 example, 0 failures
 
-## Before reporting completion
-- Run `bundle exec activeimpact verify --base "$starting_sha" --impact` in a trusted project.
-- Repeat the snapshot comparison against the same `before.json` and review the full diff and remaining uncertainty.
-````
+$ bundle exec activeimpact verify --base HEAD --impact
+       expected: 2
+            got: 4
+2 examples, 1 failure
+```
 
-The summary shows representative files and one shortest caller path for each
-explained target. The saved baseline contains every comparable group and
-relationship, including records omitted from the summary.
+After restoring the price to `1`, both examples pass with `bundle exec rspec`. If automation needs proof that the selected examples ran, [write a receipt and check `evidence`](docs/reviewing-testing.md#verification-receipts). An RSpec filter can skip the cart example and still return success.
 
-| Command | Result |
+## Choose a command
+
+| Need | Command |
 | --- | --- |
-| `plan` | List changed files, runnable specs and unmapped sources. Add `--json` for per-path mappings. |
-| `impact` | Extend the plan with transitive callers and their direct spec matches. Add `--json` for affected paths, reference locations and warnings. |
-| `snapshot` | Show a bounded architecture overview, optionally compare it and save one complete baseline JSON file. |
-| `check-size` | Check changed Ruby files under `app/` and `lib/`. New bodies allow 15 lines per method and 150 per class or module. |
-| `verify` | Check sizes, run the optional quality hook, prepare system specs if requested, then run one `bundle exec rspec` with the selected paths. Use `--impact` for caller-aware selection. |
+| See specs matched directly to changed files | `bundle exec activeimpact plan --base origin/main` |
+| Add specs for static callers | `bundle exec activeimpact impact --base origin/main --explain` |
+| Check policy findings without running tests | `bundle exec activeimpact review --base origin/main --json --summary` |
+| Execute the selected specs | `bundle exec activeimpact verify --base origin/main --impact` |
+| Inspect structure and dependencies | `bundle exec activeimpact audit` or `bundle exec activeimpact snapshot` |
 
-`impact` builds one current project index per invocation. It reads previous
-versions of changed Ruby files in a single Git batch to find callers of renamed
-or deleted constants. It follows current references, so removed call sites and
-dynamic dispatch can be missing. Review unmapped files and test other affected
-behavior separately.
-
-Plans count unique selected and eligible spec files. Examples, runtime coverage
-and execution results are separate. Direct targets include changed-path mappings
-and their fallbacks. Additional targets come from reverse dependencies. Fallback
-causes record raw matches and unique contributions. `overlap_count` counts
-targets with multiple selection reasons. `--explain` shows representative
-reasons and one deterministic shortest caller path. `--verbose` expands the
-text or Markdown details. The graph provides static reference evidence.
-
-`recommendation` is the authoritative overall advice in plan and impact JSON.
-It has an `action` of `full_suite`, `selected_targets` or `manual_review` and
-keeps all applicable `reason_codes`. `near_full` applies at 80% of 20 or more
-eligible spec files. `shared_setup` applies when `verification_scope.recommend_full_suite`
-is true. `no_targets` records an empty selection. Shared setup takes precedence
-over empty selection. A recommendation leaves the selected files intact.
-
-`verification_scope.changes` gives the evidence for changed setup, including
-literal project files required by `.rspec`, conventional helpers, bundle files
-and Rails setup. Explicit `./` paths resolve from the project root. Bare features
-use the usual `lib/` and `spec/` load paths. Missing local requirements carry
-their real changed path when Git supplies it. Competing matches, dynamic
-options and custom load paths limit that inference. `spec/support/` changes
-alone are potential shared setup.
-
-Full plan JSON includes `direct_targets`, `additional_targets`,
-`selection_evidence` and `fallback_causes` alongside `targets` and `mappings`.
-Evidence identifies the source, origin, matching rule and fallback directory.
-Impact includes a predecessor map and full warnings, with `warning_scope`
-distinguishing relevant, global and other diagnostics.
-
-`impact --format markdown` provides a short static plan for a terminal or a CI
-step summary. Use either `--format markdown` or `--json`; the CLI rejects both
-at once. Existing `impact --json` and `verify --impact` remain supported.
-
-```yaml
-- name: Summarize change impact
-  run: bundle exec activeimpact impact --base origin/main --explain --format markdown >> "$GITHUB_STEP_SUMMARY"
-```
-
-This writes only to the workflow step summary; it does not post a comment or
-require repository write permissions.
-
-### Size rules
-
-Blank lines, comment-only lines and namespace-only module wrappers are excluded.
-The checker measures body lines, including nested definitions. It groups by file,
-kind and qualified name. Existing oversized definitions may stay level or shrink.
-Git-detected renames retain their baseline. Pass `--method-limit N` and
-`--type-limit N` to override the defaults. Invalid Ruby stops the check.
-
-### Focused verification
-
-From a trusted project with RSpec in its bundle, run the size check and the
-specs selected for changed files and their callers. No hook scripts are required.
+For a compact report that an agent can use, request a JSON summary.
 
 ```sh
-bundle exec activeimpact verify --impact
+bundle exec activeimpact impact --base origin/main \
+  --explain --json --summary
 ```
 
-Omit `--impact` to select specs from changed files alone.
+Review warnings, unsupported and unmapped paths, and the recommendation before choosing checks. `verify` checks sizes, runs configured hooks and executes the selected specs in one RSpec process. Run the full suite when the recommendation or your knowledge of the project calls for it.
 
-Existing changed `*_spec.rb` files run directly. Files under `spec/support`,
-`spec/factories` and `spec/fixtures` are never targets. Controllers and views map
-to requests, component sidecars map to components, and other `app/` directories
-map to their counterparts in `spec/`. Library code can use `spec/lib/` or
-`spec/`. Exact matches take precedence over directory fallbacks. `verify` prints the recommendation before execution, revalidates the selected
-files after hooks and runs the same selected targets. An empty plan prints
-`RSpec skipped`. A successful skip represents successful planning and any
-requested quality hook. Run the full suite separately when the advice warrants it.
+## Guides
 
-### Optional project hooks
+The gem includes the [guide index](docs/README.md) and these alpha.5 guides.
 
-The gem ships only the `activeimpact` executable. Your project must supply
-any hook scripts. This example assumes your project has executable files at
-`bin/quality` and `bin/prepare-test-assets`.
+- [Getting started and upgrading](docs/getting-started.md)
+- [Reviewing and testing changes](docs/reviewing-testing.md)
+- [Agents and CI](docs/agents-ci.md)
+- [Architecture and reference](docs/architecture-reference.md)
+- [Contributing](docs/contributing.md)
 
-```sh
-bundle exec activeimpact verify --impact \
-  --quality bin/quality \
-  --prepare bin/prepare-test-assets
-```
+## Codex for agents
 
-Use either flag independently. Replace the example paths with your own or
-omit the flags for scripts you don't have.
+Codex hooks are optional and project-local. The packaged [Codex setup guide](examples/codex/README.md) explains installation, verification, recovery, and uninstall. Hooks do not edit global settings. A separate [GitHub Actions example](examples/github-actions/activeimpact-trusted-review.yml) describes a read-only trusted reviewer; the active workflow remains on its full Ruby matrix.
 
-- `--quality PATH` runs after the size check passes, even if no specs match.
-- `--prepare PATH` runs with `RAILS_ENV=test` before RSpec only when the
-  selected targets include a path under `spec/system/`.
+## Support and license
 
-ActiveImpact runs each executable directly from the project root without shell
-evaluation. Both receive the resolved `ACTIVEIMPACT_BASE`. A missing executable
-or a nonzero exit status stops verification when the hook runs.
-
-### Optional coverage
-
-Add `--coverage` if your project's RSpec setup reads coverage environment
-variables. This flag works independently of hooks. Your project supplies the
-coverage tool and generates the report.
-
-```sh
-bundle exec activeimpact verify --impact --coverage
-```
-
-ActiveImpact sets `COVERAGE=1` and `COVERAGE_SNIPPETS=1` for RSpec. If all
-targets belong to one of `spec/models`, `spec/components`, `spec/interactions` or
-`spec/services`,
-it sets `COVERAGE_ONLY` to a recursive absolute glob for the corresponding
-`app/` directory. Otherwise it scopes the glob to the entire `app/` directory
-if present.
-
-CLI success returns exit status `0`; invalid input and analysis errors return
-`1`. `verify` propagates a failing hook or RSpec process status. Recommendations
-do not change the exit status or run the full suite. Quality scripts,
-system-spec preparation and coverage tooling are supplied by the host project.
-
-## Architecture over time
-
-`audit` works with no Git metadata and does not boot Rails. Its normal summary
-shows version, available Git provenance, discovery completeness, project totals,
-warning counts and a few review leads. When comparing, newly observed changes
-appear before unchanged project-wide leads. `summary.md` includes the full
-source-group table and investigation locations; `audit.json` retains the full
-graph and diagnostics. Both are versioned structured results. Saving an audit
-also writes a compact, versioned
-`architecture.json` snapshot intended for version control or CI artifacts. It
-contains project-relative group metrics, distinct static and dynamic
-cross-group relationships, test relationship counts, duplicate and reachability
-summaries, warning counts, completeness and optional revision/cleanliness
-provenance. Each group also records the highest-decision method's relative path,
-name, line and counts so a changed maximum can identify both its prior and
-current method. `snapshot_kind` marks the observation as structurally complete;
-`observation_counts` lets the reader reject accidentally truncated projections.
-The separate `complete` flag describes source discovery, not snapshot size.
-The snapshot contains no source bodies, absolute project path or full edge graph.
-Computed method owners use a `<dynamic>` label. Check the file and line to
-distinguish methods with the same label.
-
-The JSON contract is identified by `schema_version`, `analyzer_version`,
-`scope`, `grouping` and `metrics_version`; unsupported schema, scope, grouping
-or metric identifiers are rejected before report output. `complete` and
-`warnings` qualify the measurements. Top-level `totals` describe the indexed
-project; `groups` hold per-group measures and `parent_totals` hold overlapping
-rollups. `relationships` are distinct production links with `from`, `to` and
-`evidence` (`static` or `dynamic`); `test_relationships` stay separate.
-`duplicates` and `reachability` retain counts and a few duplicate examples.
-`review_leads` point to current locations for investigating dependencies and
-high-decision methods. `provenance` records a repository revision and clean,
-dirty or unknown worktree state when Git can provide it. Metric units are
-documented below; identifiers change when that contract changes.
-
-```sh
-bundle exec activeimpact audit --output reports/before
-# After making a change, write a fresh output directory.
-bundle exec activeimpact audit --compare reports/before/architecture.json --output reports/after
-```
-
-The comparison reports added, removed and continuing groups, before/after
-values, signed deltas and percentages only when the baseline is nonzero. It
-shows warning-count changes by kind, calls out changed dependency relationships
-and derives a current example file from the live graph. Both ends of an added
-or removed production relationship are marked changed, even when size and
-method metrics stay flat. Structured comparisons include deltas for the four
-existing file-level reachability counts. Missing groups are
-described as added or removed; they are not treated as zero-valued continuing
-groups. When either snapshot is
-incomplete, lower counts cannot be read as improvement. Analyzer versions may
-change while a compatible metric schema remains comparable. A malformed or
-incompatible explicit snapshot fails before report output is created. Snapshots
-compare two observations; they do not infer history, intent or a forecast.
-
-Project totals count each indexed file once. Application and library totals
-cover Ruby source; tests, templates, configuration, migrations and other
-inputs are shown separately. `tests` is the aggregate `spec/` and `test/` input;
-`specs` counts `*_spec.rb`, while `test_support` counts other indexed `spec/`
-files and conventional `test/support` and `test/fixtures` files. These are
-overlays on the aggregate. Group physical lines count file lines, while method
-lines are body lines. Audit JSON and `inventory.tsv` include distinct production
-caller files, production dependency files and incoming test-reference files.
-Per-group dependency counts are unique directed source-group relationships,
-with self-links and repeated call sites removed. Test references and dynamic
-references remain separate. Parent totals overlap their child groups and are
-never added to project totals. Reachability,
-duplicates and missing-reference classifications remain review signals, not
-debt scores or evidence that code can safely be removed. The default method
-body threshold is 15 lines.
-
-Grouping uses the existing top-level source areas (`app/<area>`, `lib`,
-`config`, `db`, `spec`, `test`, and other indexed inputs) and preserves
-`app/interactions/<domain>` as a nested group. This works with regular Rails
-applications, Rails API-only applications, and Ruby projects organized under
-`lib/`; Rails views are optional. API-only projects can use conventional
-`app/services` groups and `ActionController::API` controllers without any
-special configuration in the gem. This follows the documented [Rails API-only
-application setup](https://guides.rubyonrails.org/api_app.html); analysis also
-uses the source files and conventions described by the
-[Rails API reference](https://api.rubyonrails.org/).
-Analysis is based on indexed source and literal framework conventions, not a
-Rails boot.
-
-### Compact snapshots
-
-`snapshot [ROOT]` prints a bounded overview with the analyzer version,
-provenance, completeness, relevant totals, ranked leads and warning kinds.
-During comparison it prints changed groups and relationships before current
-hotspots. Use `--json` for one JSON value with the complete `snapshot` and an
-optional `comparison`.
-
-`--save PATH` writes only the comparable architecture snapshot, without the
-detail report tree. It writes to a new path atomically and refuses to replace an
-existing file. The default text overview stays bounded; `--json --save` also
-prints the full snapshot. Add `--summary` to bound stdout while saving the
-same complete baseline. Keep the baseline outside the analyzed project.
-
-`--compare PATH` accepts either a snapshot saved by this command or
-`architecture.json` from `audit --output DIR`. The two formats are
-interchangeable. Invalid or truncated inputs, summary views, a missing baseline
-and a save path that collides with its comparison input fail before writing. Audit remains the
-full exploration command; `audit --compare PATH --output DIR` saves the graph,
-diagnostics and per-group reports with the same comparison.
-
-### Bounded JSON
-
-Use `--json --summary` with `snapshot`, `inspect`, `plan` or `impact`.
-The object has `view: "summary"`, `schema_version: 1` and a `command` field.
-Displayed lists expose `total`, `omitted` and `examples` with up to five rows.
-Reference locations and explained caller paths show up to eight links each.
-Displayed strings are capped at 240 characters. Diagnostic examples retain
-kind and location. Use full JSON for diagnostic messages and literal details.
-Discovery completeness describes analysis scope independently of display limits.
-
-The plan and impact target examples retain selection reasons. With
-`impact --explain --json --summary`, a representative caller path retains
-dynamic and historical markers and reports omitted links. Counts and
-`recommendation` match full JSON. Summaries leave verification untouched.
-`--summary` requires `--json` and conflicts with `--verbose` and human formats.
-
-## Inspect a project
-
-`scan [PATH]` lists Ruby files by descending physical line count with declaration
-counts, including nested types and singleton methods. It accepts a file or
-directory and defaults to the current directory. The Ruby API is
-`ActiveImpact.scan(path)`. Invalid input or a parse error prevents partial output.
-
-An explicitly supplied directory establishes the analyzed root at its real
-location. A directly supplied Ruby file must be regular and cannot itself be
-a symlink. Discovery skips symlinked files and directories below the root,
-including a symlinked `spec/`. If a directory in scope cannot be enumerated,
-the command fails before reporting totals or saving a baseline.
-Inspection accepts project-relative paths and
-absolute paths within the canonical root. Analyze a stable worktree for
-consistent results across planning and verification.
-
-`audit [ROOT]` prints a short summary, including architecture leads, incomplete
-files and warning counts. Add `--verbose` to print every warning and file
-classification, or `--json` for the full graph and method metrics. Use
-`--compare architecture.json` to compare a prior compatible snapshot in text,
-JSON or saved reports. With `--output DIR`, a fresh report directory contains
-`audit.json`, `architecture.json`, `summary.md` and four detail reports for
-each source group. Interaction domains share the same index. Existing output
-directories are never overwritten. JSON output remains machine-readable.
-
-| Report | What to look for |
-| --- | --- |
-| `inventory.tsv` | File sizes, declared constants, method counts and possible side effects |
-| `usage.tsv` | Incoming references with source paths, line numbers and evidence kinds |
-| `structural.md` | Methods ranked by decisions and body size |
-| `reachability.md` | File-level reachability and evidence that needs manual review |
-
-The audit inspects Ruby, Rake and ERB under `app`, `lib`, `config`, `db`, `spec`
-and `test`, Ruby scripts in `bin` and `exe`, and literal job classes in
-`config/recurring.yml`. It skips assets, JavaScript and fixture trees. Haml and
-Slim files are inventoried with an incomplete flag. Syntax and read failures
-also set `complete` to false. Check warnings even when parsing completed.
-
-A reachable file has a static path from a recognized entry point. Rails routes
-support literal namespaces, module scopes, controller overrides, common singular
-resources and explicit Devise controller mappings. ERB runs through the parser
-in a rendering scope so layouts can use `yield`. The graph distinguishes partials,
-templates, literal controller and mailer layouts, and component sidecars.
-Devise views and Rake task files without stronger evidence are marked as framework
-conventions.
-
-Literal constant lookups, `self.class::Name` in instance methods and
-`described_class::Name` in RSpec groups can produce dynamic edges. These count
-toward change impact and spec selection but cannot establish static reachability.
-Unresolved contextual names are reported for review. The analysis does not boot
-Rails. Runtime dispatch, inherited constants, irregular inflections and dynamically
-built routes or templates can escape discovery. File-level reachability does not
-prove which methods ran or which effects occurred.
-
-Decision counts include conditionals, loops, case arms, rescue clauses,
-short-circuit operators and safe navigation. Duplicate groups identify matching
-body text of at least three counted lines outside tests. Both are review aids.
-
-**Always check real callers before removing code.** A spec-only match, dynamic
-lookup or `no_reference_in_scope` result is inconclusive. Check callbacks,
-framework conventions, queues, configuration and stored names. ActiveImpact
-never deletes or rewrites the code it analyzes.
-
-`inspect PATH` reuses one current index and graph without requiring Git history
-or writing a report. It reports constants, classification, incoming production
-callers and test references, outgoing dependencies with locations and evidence,
-spec convention matches, local warnings and methods ranked by decisions and
-body lines. Text output is bounded; `--json` retains the structured evidence.
-Directories, missing, excluded, unsupported, unsafe and out-of-root paths are
-rejected. Inspected files are never loaded or executed.
-
-```sh
-# Plain Ruby
-bundle exec activeimpact inspect lib/catalog.rb
-
-# Rails application or API-only application
-bundle exec activeimpact inspect app/services/orders/submit.rb --json
-```
-
-The first example uses a generic library file; the second works whether or not
-the Rails project has views.
-
-## Development
-
-### Ruby code organization
-
-`ActiveImpact::Audit` owns source discovery, reference resolution and analytical
-evidence. `ActiveImpact::Architecture` builds comparable architecture views
-from that evidence. `ActiveImpact::Commands` owns CLI parsing and output for
-audit, inspect and snapshot. `ActiveImpact::Verification` owns spec inventory,
-selection, scope and the runner. `ActiveImpact::Presentation` formats plans and
-saved reports. Shared `Definitions`, `Changes` and `SizeCheck` stay at the gem
-root. `PlanFormatter` is shared by plan, impact and verify, so it lives under
-Presentation rather than any one command.
-
-Ruby callers can use `ActiveImpact::Audit.new(root).inspect_file(path)`.
-`require "activeimpact/verification"` loads the executable runner class
-`ActiveImpact::Verification`. `require "activeimpact/spec_plan"` provides the
-alpha.3 constructor and serialization through the canonical
-`ActiveImpact::Verification::SpecPlan`. The legacy audit report-writer require
-path stays available.
-
-Run `bundle exec rake` for RSpec and Standard Ruby. Build locally with
-`bundle exec rake build`. See [contributing expectations](CODE_OF_CONDUCT.md)
-and the [MIT license](LICENSE.txt).
-
-To benchmark local checkouts, run
-`bundle exec ruby -Ilib benchmark/audit.rb /path/to/app /path/to/another`.
-Each JSON line records elapsed analysis time, discovery counts and distinct
-routed controllers. Compare repeated runs on the same working trees. Times
-exclude startup and report writing. Counts alone cannot measure accuracy.
+Report issues in the [GitHub repository](https://github.com/matissg/activeimpact). Contributions follow the [Code of Conduct](CODE_OF_CONDUCT.md). ActiveImpact is released under the [MIT license](LICENSE.txt).

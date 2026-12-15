@@ -4,7 +4,7 @@ require "json"
 require "optparse"
 
 module ActiveImpact
-  module Commands
+  module Command
     class Audit
       def run(args)
         require_relative "../audit"

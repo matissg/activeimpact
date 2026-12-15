@@ -1,0 +1,61 @@
+{
+  "description": "ActiveImpact Codex adapters v1. Merge only the events you explicitly enable into a trusted project's existing hooks.json.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|fork|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_SESSION_HOOKS=1 ruby \"$root/.codex/hooks/activeimpact_session_start_v1.rb\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_task_start_v1.rb\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_permission_request_v1.rb\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_stop_v1.rb\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && ACTIVEIMPACT_CODEX_STOP_HOOKS=1 ACTIVEIMPACT_CODEX_STOP_SCOPE=implementation ACTIVEIMPACT_CODEX_STOP_HOOK_VERSION=1 ruby \"$root/.codex/hooks/activeimpact_interrupt_v1.rb\"",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

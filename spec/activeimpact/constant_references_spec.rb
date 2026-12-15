@@ -28,6 +28,45 @@ RSpec.describe ActiveImpact::Audit::ConstantReferences do
     expect(targets).to eq([[1, "app/models/admin/token.rb"], [2, "app/models/token.rb"], [5, "app/models/token.rb"]])
   end
 
+  it "resolves constant names composed from local literal strings" do
+    write("app/models/plugins/current.rb", "module Plugins; class Current; end; end")
+    write("app/services/registry.rb", <<~SOURCE)
+      class Registry
+        def self.load
+          constant_name = ["Plugins", "Current"].join("::")
+          Object.const_get(constant_name)
+        end
+      end
+    SOURCE
+
+    result = report
+
+    expect(result[:edges]).to include(hash_including(
+      source: "app/services/registry.rb", target: "app/models/plugins/current.rb",
+      kind: :dynamic, detail: "Plugins::Current"
+    ))
+    expect(result[:warnings]).to be_empty
+  end
+
+  it "does not carry literal local values across conditional control flow" do
+    write("app/models/plugins/current.rb", "module Plugins; class Current; end; end")
+    write("app/services/registry.rb", <<~SOURCE)
+      class Registry
+        def self.load(ready)
+          if ready
+            constant_name = ["Plugins", "Current"].join("::")
+          end
+          Object.const_get(constant_name)
+        end
+      end
+    SOURCE
+
+    result = report
+
+    expect(result[:edges].none? { |edge| edge[:target] == "app/models/plugins/current.rb" }).to be(true)
+    expect(result[:warnings]).to include("app/services/registry.rb:6: unresolved const_get")
+  end
+
   it "limits self.class inference to instance methods and keeps it out of static reachability" do
     write("app/controllers/events_controller.rb", <<~SOURCE)
       class EventsController

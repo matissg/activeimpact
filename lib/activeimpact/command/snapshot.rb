@@ -7,10 +7,11 @@ require "tempfile"
 require_relative "../presentation/summary"
 
 module ActiveImpact
-  module Commands
+  module Command
     class Snapshot
       SCHEMA_VERSION = 1
       WARNING_LIMIT = 4
+      private_constant :SCHEMA_VERSION, :WARNING_LIMIT
 
       def run(args)
         require_relative "../audit"

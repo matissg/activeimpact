@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "optparse"
-require "json"
 
 module ActiveImpact
   class CLI
@@ -12,13 +11,17 @@ module ActiveImpact
         snapshot [ROOT]   Show and optionally save a compact architecture baseline
         inspect PATH      Explain references around one indexed file
         check-size        Reject new or growing oversized Ruby definitions
+        review            Evaluate changed code and return policy findings
         plan              Show changed files and mapped RSpec targets
         impact            Trace changes to callers and related specs
         verify            Check size and run focused verification
+        evidence          Assess whether existing verification covers the changes
         version           Print the gem version
 
+      Run from the target project root. Only verify runs project hooks or tests.
       Run activeimpact COMMAND --help for options.
     TEXT
+    private_constant :USAGE
 
     def run(args)
       case args
@@ -28,10 +31,11 @@ module ActiveImpact
       in ["audit", *options] then audit(options)
       in ["snapshot", *options] then snapshot(options)
       in ["inspect", *options] then run_inspect(options)
-      in ["check-size" | "plan" | "impact" | "verify" => command, *options] then changed(command, options)
+      in ["review", *options] then return run_review(options)
+      in ["verify" | "check-size" | "plan" | "impact" | "evidence" => command, *options] then result = run_changed(command, options)
       else raise ArgumentError, USAGE
       end
-      0
+      result || 0
     rescue ArgumentError, OptionParser::ParseError, SystemCallError => error
       warn error.message
       1
@@ -39,19 +43,29 @@ module ActiveImpact
 
     private
 
+    def run_changed(command, args)
+      require_relative "command/changed"
+      Command::Changed.new.run(command, args)
+    end
+
     def audit(args)
-      require_relative "commands/audit"
-      Commands::Audit.new.run(args)
+      require_relative "command/audit"
+      Command::Audit.new.run(args)
     end
 
     def run_inspect(args)
-      require_relative "commands/inspect"
-      Commands::Inspect.new.run(args)
+      require_relative "command/inspect"
+      Command::Inspect.new.run(args)
     end
 
     def snapshot(args)
-      require_relative "commands/snapshot"
-      Commands::Snapshot.new.run(args)
+      require_relative "command/snapshot"
+      Command::Snapshot.new.run(args)
+    end
+
+    def run_review(args)
+      require_relative "command/review"
+      Command::Review.new.run(args)
     end
 
     def scan(args)
@@ -60,88 +74,6 @@ module ActiveImpact
       rows = ActiveImpact.scan(args.fetch(0, "."))
       puts %w[lines classes modules methods path].join("\t")
       rows.each { |row| puts [row.lines, row.class_count, row.module_count, row.method_count, row.path].join("\t") }
-    end
-
-    def changed(command, args)
-      options = parse(command, args)
-      require_relative "changes"
-      changes = Changes.new(base: options[:base])
-      check_size(command, changes, options)
-      return if command == "check-size"
-      load_plan_support(options)
-      impact = options[:impact] ? Audit.impact(changes) : {}
-      plan = Verification::SpecPlan.new(root: changes.root, paths: changes.paths, affected: impact.fetch(:affected, []),
-        predecessors: impact.fetch(:predecessors, {}))
-      scope = Verification::Scope.new(root: changes.root, paths: changes.paths,
-        previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
-      print_plan(changes, plan, options, impact, scope)
-      Verification.new(changes, plan, **options[:hooks]).run if command == "verify"
-    end
-
-    def check_size(command, changes, options)
-      return unless %w[check-size verify].include?(command)
-      require_relative "size_check"
-      violations = SizeCheck.new(changes, **options[:limits]).violations
-      raise ArgumentError, violations.join("\n") if violations.any?
-      puts "Ruby size check passed against #{changes.base}"
-    end
-
-    def load_plan_support(options)
-      require_relative "verification/spec_plan"
-      require_relative "verification/scope"
-      require_relative "presentation/plan_formatter"
-      require_relative "audit" if options[:impact]
-    end
-
-    def parse(command, args)
-      options = {base: ENV["ACTIVEIMPACT_BASE"], limits: {}, hooks: {}, impact: command == "impact"}
-      parser = OptionParser.new do |opts|
-        opts.banner = "Usage: activeimpact #{command} [options]"
-        opts.on("--base REF", "Compare with the merge base of REF and HEAD") { |ref| options[:base] = ref }
-        size_options(opts, options[:limits]) if %w[check-size verify].include?(command)
-        hook_options(opts, options[:hooks]) if command == "verify"
-        opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if command == "verify"
-        opts.on("--explain", "Explain selection reasons and one caller path") { options[:explain] = true } if %w[impact verify].include?(command)
-        output_options(opts, options, command) if %w[plan impact verify].include?(command)
-      end
-      parser.parse!(args)
-      validate_options(command, args, options, parser)
-      Presentation::Summary.validate(options) if options[:summary]
-      options
-    end
-
-    def output_options(opts, options, command)
-      opts.on("--verbose", "List all paths and warning diagnostics") { options[:verbose] = true }
-      opts.on("--format FORMAT", %w[text markdown], "Select human output format") { |format| options[:format] = format } if command == "impact"
-      if %w[plan impact].include?(command)
-        require_relative "presentation/summary"
-        Presentation::Summary.options(opts, options, "Print the plan as JSON")
-      end
-    end
-
-    def validate_options(command, args, options, parser)
-      raise ArgumentError, parser.to_s unless args.empty?
-      raise ArgumentError, "Limits must be positive" unless options[:limits].values.all?(&:positive?)
-      raise ArgumentError, "--format and --json cannot be combined" if options[:format] && options[:json]
-      raise ArgumentError, "--explain for verify requires --impact" if command == "verify" && options[:explain] && !options[:impact]
-    end
-
-    def size_options(opts, limits)
-      opts.on("--method-limit N", Integer, "Maximum method body lines (15)") { |n| limits[:method_limit] = n }
-      opts.on("--type-limit N", Integer, "Maximum class or module body lines (150)") { |n| limits[:type_limit] = n }
-    end
-
-    def hook_options(opts, hooks)
-      opts.on("--quality PATH", "Executable to run before RSpec") { |path| hooks[:quality] = path }
-      opts.on("--prepare PATH", "Executable to run before system specs") { |path| hooks[:prepare] = path }
-      opts.on("--coverage", "Set coverage variables for RSpec") { hooks[:coverage] = true }
-    end
-
-    def print_plan(changes, plan, options, impact, scope)
-      formatter = Presentation::PlanFormatter.new(changes: changes, plan: plan, impact: impact,
-        verification_scope: scope, format: options[:format] || "text", json: options[:json],
-        verbose: options[:verbose], explain: options[:explain], summary: options[:summary])
-      puts formatter.render
     end
   end
 end

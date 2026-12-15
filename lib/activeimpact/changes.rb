@@ -32,10 +32,50 @@ module ActiveImpact
       baseline_sources.except(".rspec")
     end
 
+    def head
+      @head ||= current_head
+    end
+
+    def current_head
+      git("rev-parse", "HEAD").strip
+    end
+
+    def input_paths
+      prefix = git("rev-parse", "--show-prefix").chomp
+      {baseline: baseline_paths(prefix),
+       tracked: project_paths(git("ls-files", "--full-name", "-z"), prefix),
+       untracked: project_paths(git("ls-files", "--full-name", "--others", "--exclude-standard", "-z"), prefix)}
+    end
+
+    def state_scope
+      common = git("rev-parse", "--git-common-dir").chomp
+      {project: File.expand_path(common, root), worktree: git("rev-parse", "--absolute-git-dir").chomp}
+    end
+
+    def baseline_policy(path, max_bytes:)
+      entry = git("--literal-pathspecs", "ls-tree", "-z", base, "--", path).split("\0").first
+      return if entry.nil?
+      metadata, = entry.split("\t", 2)
+      mode, type, oid = metadata.split
+      raise ArgumentError, "Policy in the trusted base must be a regular file" unless type == "blob" && %w[100644 100755].include?(mode)
+      size = Integer(git("cat-file", "-s", oid))
+      raise ArgumentError, "ActiveImpact policy exceeds #{max_bytes} bytes" if size > max_bytes
+      git("cat-file", "blob", oid)
+    end
+
     private
 
     def baseline_sources
       @baseline_sources ||= read_blobs
+    end
+
+    def baseline_paths(prefix)
+      key = [root, base, prefix]
+      if @baseline_paths_key != key
+        @baseline_paths = project_paths(git("ls-tree", "-r", "--name-only", "-z", "--full-tree", base), prefix)
+        @baseline_paths_key = key.map { |value| value.dup.freeze }.freeze
+      end
+      @baseline_paths.map(&:dup)
     end
 
     def git(*args, input: "")
@@ -84,6 +124,13 @@ module ActiveImpact
 
     def ruby_source?(path)
       path.start_with?("app/", "lib/") && path.end_with?(".rb")
+    end
+
+    def project_paths(output, prefix)
+      output.split("\0").filter_map do |path|
+        next unless prefix.empty? || path.start_with?(prefix)
+        prefix.empty? ? path : path.delete_prefix(prefix)
+      end
     end
 
     # Read the baseline in one process. Only object IDs cross the line-oriented protocol.

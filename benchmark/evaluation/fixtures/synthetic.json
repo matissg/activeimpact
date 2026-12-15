@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "data_class": "synthetic",
+  "protocol": {
+    "starting_revision": "0123456789abcdef0123456789abcdef01234567",
+    "model": "synthetic-model-v1",
+    "effort": "balanced",
+    "context": "fresh-task-session",
+    "tools": [
+      "read-files",
+      "run-tests"
+    ],
+    "seed": 731,
+    "repetitions": 2
+  },
+  "tasks": [
+    {
+      "id": "checkout-total",
+      "acceptance_ids": [
+        "correct-total",
+        "fee-applied"
+      ],
+      "runs": [
+        {
+          "replicate": 1,
+          "condition": "baseline",
+          "order": 1,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 38.2,
+          "usage": {
+            "input_tokens": 1400,
+            "cached_input_tokens": 400,
+            "output_tokens": 220
+          },
+          "assessed_behavior": [
+            "correct-total",
+            "fee-applied"
+          ]
+        },
+        {
+          "replicate": 1,
+          "condition": "agents_only",
+          "order": 2,
+          "status": "failed",
+          "missed_behavior": [
+            "fee-applied"
+          ],
+          "interventions": 2,
+          "retries": 1,
+          "elapsed_seconds": 51.4,
+          "usage": {
+            "input_tokens": 1200,
+            "cached_input_tokens": 500,
+            "output_tokens": 300
+          },
+          "assessed_behavior": [
+            "correct-total",
+            "fee-applied"
+          ]
+        },
+        {
+          "replicate": 1,
+          "condition": "guidance_with_hooks",
+          "order": 3,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 1,
+          "retries": 0,
+          "elapsed_seconds": 43.5,
+          "usage": {
+            "input_tokens": 1500,
+            "cached_input_tokens": 600,
+            "output_tokens": 250
+          },
+          "assessed_behavior": [
+            "correct-total",
+            "fee-applied"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "baseline",
+          "order": 3,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 35.1,
+          "usage": {
+            "input_tokens": 1350,
+            "cached_input_tokens": 300,
+            "output_tokens": 210
+          },
+          "assessed_behavior": [
+            "correct-total",
+            "fee-applied"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "agents_only",
+          "order": 1,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 1,
+          "retries": 0,
+          "elapsed_seconds": 40.1,
+          "usage": {
+            "input_tokens": 1100,
+            "cached_input_tokens": null,
+            "output_tokens": 240
+          },
+          "assessed_behavior": [
+            "correct-total",
+            "fee-applied"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "guidance_with_hooks",
+          "order": 2,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 37.4,
+          "usage": {
+            "input_tokens": 1450,
+            "cached_input_tokens": null,
+            "output_tokens": 200
+          },
+          "assessed_behavior": [
+            "correct-total",
+            "fee-applied"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "access-control",
+      "acceptance_ids": [
+        "account-isolation",
+        "forbidden-field",
+        "denied-action"
+      ],
+      "runs": [
+        {
+          "replicate": 1,
+          "condition": "baseline",
+          "order": 2,
+          "status": "failed",
+          "missed_behavior": [
+            "account-isolation"
+          ],
+          "interventions": 1,
+          "retries": 1,
+          "elapsed_seconds": 64.0,
+          "usage": {
+            "input_tokens": 2200,
+            "cached_input_tokens": 1000,
+            "output_tokens": 410
+          },
+          "assessed_behavior": [
+            "account-isolation",
+            "forbidden-field",
+            "denied-action"
+          ]
+        },
+        {
+          "replicate": 1,
+          "condition": "agents_only",
+          "order": 3,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 48.0,
+          "usage": {
+            "input_tokens": 1800,
+            "cached_input_tokens": 900,
+            "output_tokens": 350
+          },
+          "assessed_behavior": [
+            "account-isolation",
+            "forbidden-field",
+            "denied-action"
+          ]
+        },
+        {
+          "replicate": 1,
+          "condition": "guidance_with_hooks",
+          "order": 1,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 46.5,
+          "usage": {
+            "input_tokens": 2000,
+            "cached_input_tokens": 800,
+            "output_tokens": 325
+          },
+          "assessed_behavior": [
+            "account-isolation",
+            "forbidden-field",
+            "denied-action"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "baseline",
+          "order": 2,
+          "status": "timeout",
+          "missed_behavior": [],
+          "interventions": 2,
+          "retries": 1,
+          "elapsed_seconds": 90.0,
+          "usage": {
+            "input_tokens": 2500,
+            "cached_input_tokens": 1200,
+            "output_tokens": 500
+          },
+          "assessed_behavior": [
+            "account-isolation"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "agents_only",
+          "order": 3,
+          "status": "failed",
+          "missed_behavior": [
+            "forbidden-field"
+          ],
+          "interventions": 2,
+          "retries": 2,
+          "elapsed_seconds": 72.0,
+          "usage": {
+            "input_tokens": 2000,
+            "cached_input_tokens": 1100,
+            "output_tokens": 460
+          },
+          "assessed_behavior": [
+            "account-isolation",
+            "forbidden-field",
+            "denied-action"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "guidance_with_hooks",
+          "order": 1,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 49.0,
+          "usage": {
+            "input_tokens": 2150,
+            "cached_input_tokens": 950,
+            "output_tokens": 340
+          },
+          "assessed_behavior": [
+            "account-isolation",
+            "forbidden-field",
+            "denied-action"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "policy-review",
+      "acceptance_ids": [
+        "trusted-base",
+        "read-only-analysis"
+      ],
+      "runs": [
+        {
+          "replicate": 1,
+          "condition": "baseline",
+          "order": 1,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 31.0,
+          "usage": {
+            "input_tokens": 1250,
+            "cached_input_tokens": 250,
+            "output_tokens": 180
+          },
+          "assessed_behavior": [
+            "trusted-base",
+            "read-only-analysis"
+          ]
+        },
+        {
+          "replicate": 1,
+          "condition": "agents_only",
+          "order": 2,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 29.0,
+          "usage": {
+            "input_tokens": 1000,
+            "cached_input_tokens": 200,
+            "output_tokens": 160
+          },
+          "assessed_behavior": [
+            "trusted-base",
+            "read-only-analysis"
+          ]
+        },
+        {
+          "replicate": 1,
+          "condition": "guidance_with_hooks",
+          "order": 3,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 35.0,
+          "usage": {
+            "input_tokens": 1300,
+            "cached_input_tokens": 300,
+            "output_tokens": 190
+          },
+          "assessed_behavior": [
+            "trusted-base",
+            "read-only-analysis"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "baseline",
+          "order": 3,
+          "status": "failed",
+          "missed_behavior": [
+            "read-only-analysis"
+          ],
+          "interventions": 1,
+          "retries": 1,
+          "elapsed_seconds": 44.0,
+          "usage": {
+            "input_tokens": 1500,
+            "cached_input_tokens": 450,
+            "output_tokens": 260
+          },
+          "assessed_behavior": [
+            "trusted-base",
+            "read-only-analysis"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "agents_only",
+          "order": 2,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 32.5,
+          "usage": {
+            "input_tokens": 1250,
+            "cached_input_tokens": 300,
+            "output_tokens": 185
+          },
+          "assessed_behavior": [
+            "trusted-base",
+            "read-only-analysis"
+          ]
+        },
+        {
+          "replicate": 2,
+          "condition": "guidance_with_hooks",
+          "order": 1,
+          "status": "passed",
+          "missed_behavior": [],
+          "interventions": 0,
+          "retries": 0,
+          "elapsed_seconds": 34.0,
+          "usage": {
+            "input_tokens": 1350,
+            "cached_input_tokens": 325,
+            "output_tokens": 195
+          },
+          "assessed_behavior": [
+            "trusted-base",
+            "read-only-analysis"
+          ]
+        }
+      ]
+    }
+  ]
+}

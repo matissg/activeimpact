@@ -53,6 +53,20 @@ RSpec.describe "Change impact" do
     end
   end
 
+  it "reindexes same-length edits and removed sources on each invocation" do
+    write("lib/item.rb", "class OldItem; end\n")
+    write("spec/old_item_spec.rb", "OldItem.new\n")
+    write("spec/new_item_spec.rb", "NewItem.new\n")
+    write("spec/alt_item_spec.rb", "AltItem.new\n")
+    base = commit
+    write("lib/item.rb", "class NewItem; end\n")
+    expect(impact("--base", base).fetch("targets")).to contain_exactly("spec/new_item_spec.rb", "spec/old_item_spec.rb")
+    write("lib/item.rb", "class AltItem; end\n")
+    expect(impact("--base", base).fetch("targets")).to contain_exactly("spec/alt_item_spec.rb", "spec/old_item_spec.rb")
+    File.delete(File.join(@root, "lib/item.rb"))
+    expect(impact("--base", base).fetch("targets")).to eq(["spec/old_item_spec.rb"])
+  end
+
   it "tracks each namespaced owner independently across a move" do
     write("lib/first.rb", "module Shipping; class Client; end; end\n")
     write("lib/second.rb", "class Shipping::Client; end\n")
@@ -161,11 +175,13 @@ RSpec.describe "Change impact" do
     expect(status).to be_success, error
     expect(output.lines.grep(/direct target for/).size).to eq(1)
     expect(output.lines.size).to be < 20
-    expect(output).to include("7 more causes")
+    expect(output).to include("Selected specs:", "spec/services/shared_spec.rb")
+    expect(output).not_to include("raw ·", "unique")
 
     verbose, error, status = cli("impact", "--explain", "--verbose")
     expect(status).to be_success, error
     expect(verbose.lines.grep(/direct target for/).size).to eq(10)
+    expect(verbose).to include("1 raw · 1 unique")
     expect(impact.fetch("selection_evidence").fetch("spec/services/shared_spec.rb").size).to eq(10)
   end
 

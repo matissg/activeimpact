@@ -2,6 +2,7 @@
 
 require "bundler"
 require "json"
+require "activeimpact/changes"
 require "activeimpact/verification/scope"
 require_relative "../../support/repository"
 
@@ -27,6 +28,26 @@ RSpec.describe "Project verification" do
 
   def steps
     File.readlines(File.join(@root, "steps"), chomp: true)
+  end
+
+  def ruby_verify(root_mode:, runner_status: 0, targets: ["spec/services/ordinary_spec.rb"], quality: nil, quality_status: 0)
+    executable("bin/bundle", 'exit "$RUNNER_STATUS"')
+    executable("bin/quality", 'exit "$QUALITY_STATUS"')
+    code = <<~RUBY
+      root = ENV.fetch("ROOT_MODE") == "relative" ? "." : Dir.pwd
+      changes = Struct.new(:root, :base).new(root, "ref")
+      plan = Struct.new(:targets).new(JSON.parse(ENV.fetch("TARGETS")))
+      result = ActiveImpact::Verification.new(changes, plan, quality: ENV["QUALITY"]).run
+      puts "RETURN=\#{result.inspect}"
+      puts "AFTER_CALL"
+    RUBY
+    lib = File.expand_path("../../../lib", __dir__)
+    env = {"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}", "ROOT_MODE" => root_mode,
+           "RUNNER_STATUS" => runner_status.to_s, "QUALITY_STATUS" => quality_status.to_s,
+           "TARGETS" => JSON.generate(targets), "QUALITY" => quality}
+    Bundler.with_unbundled_env do
+      Open3.capture3(env, RbConfig.ruby, "-I#{lib}", "-ractiveimpact/verification", "-e", code, chdir: @root)
+    end
   end
 
   it "combines committed, staged, unstaged and untracked paths relative to a nested project" do
@@ -161,7 +182,8 @@ RSpec.describe "Project verification" do
     %w[text markdown].each do |format|
       output, error, status = cli("impact", "--format", format)
       expect(status).to be_success, error
-      expect(output).to include("full RSpec suite", "changes RSpec", "80%")
+      expect(output).to include("Run the full RSpec suite.", "Shared setup files changed; see the listed setup reasons.",
+        "Selection reaches at least 80% with 20 or more eligible spec files.")
     end
     commit
     15.times { |index| write("spec/models/item_#{index}_spec.rb", "changed again\n") }
@@ -274,7 +296,8 @@ RSpec.describe "Project verification" do
 
     output, error, status = verify
     expect(status).to be_success, error
-    expect(output).to include("focused verification is insufficient", "spec/metrics_helper.rb", "No spec targets found. RSpec skipped.")
+    expect(output).to include("Run the full RSpec suite.", "Shared setup files changed; see the listed setup reasons.",
+      "spec/metrics_helper.rb", "No spec targets found. RSpec skipped.")
     expect(File).not_to exist(File.join(@root, "steps"))
   end
 
@@ -287,27 +310,34 @@ RSpec.describe "Project verification" do
     expect(status).to be_success, error
     expect(output).to include("&#124;", "&#96;", "&lt;tag&gt;", "&#10;")
     expect(output).not_to include("<tag>", path)
-    expect(output).to include("No test results")
+    expect(output).to include("Static caller analysis; no tests are run.",
+      "- Selected specs:\n  - spec/models/line&#124;&#96;&lt;tag&gt;&#10;break&#95;spec.rb")
     _output, error, status = cli("impact", "--format", "markdown", "--json")
     expect(status).not_to be_success
     expect(error).to include("cannot be combined")
   end
 
-  it "runs a direct verification plan from a relative project root" do
+  it "preserves the Ruby verification process contract for legacy callers" do
     write("spec/services/ordinary_spec.rb")
-    executable("bin/bundle", 'printf "%s\n" "$@" >> steps')
-    code = <<~RUBY
-      changes = Struct.new(:root, :base).new(".", "ref")
-      plan = Struct.new(:targets).new(["spec/services/ordinary_spec.rb"])
-      ActiveImpact::Verification.new(changes, plan).run
-    RUBY
-    lib = File.expand_path("../../../lib", __dir__)
-    output, error, status = Bundler.with_unbundled_env do
-      Open3.capture3({"PATH" => "#{@root}/bin:#{ENV.fetch("PATH")}"}, RbConfig.ruby,
-        "-I#{lib}", "-ractiveimpact/verification", "-e", code, chdir: @root)
+    %w[relative absolute].each do |root_mode|
+      output, error, status = ruby_verify(root_mode: root_mode)
+      expect(status).to be_success, output + error
+      expect(output).to include("RETURN=nil", "AFTER_CALL")
+      expect(error).to be_empty
+
+      output, error, status = ruby_verify(root_mode: root_mode, runner_status: 23)
+      expect(status.exitstatus).to eq(23), output + error
+      expect(output).not_to include("AFTER_CALL")
     end
+
+    output, error, status = ruby_verify(root_mode: "relative", targets: [])
     expect(status).to be_success, output + error
-    expect(steps).to eq(%w[exec rspec spec/services/ordinary_spec.rb])
+    expect(output).to include("No spec targets found", "RETURN=nil", "AFTER_CALL")
+
+    output, error, status = ruby_verify(root_mode: "absolute", quality: "bin/quality", quality_status: 9)
+    expect(status.exitstatus).to eq(9), output + error
+    expect(output).not_to include("AFTER_CALL")
+    expect(error).to include("Failed to run bin/quality")
   end
 
   it "rechecks targets after preparation and skips execution if a spec was removed or redirected" do
@@ -318,7 +348,7 @@ RSpec.describe "Project verification" do
       executable("bin/prepare", "echo prepared >> steps; rm #{path}; ln -s #{outside}/external_spec.rb #{path}")
       output, error, status = verify("--prepare", "bin/prepare")
       expect(status).not_to be_success
-      expect(output).to include("Recommended next step")
+      expect(output).to include("Recommendation: Review this static plan; verification continues below.")
       expect(error).to include("no longer point to regular project spec files", path)
       expect(steps).to eq(["prepared"])
     end
@@ -346,10 +376,40 @@ RSpec.describe "Project verification" do
     write("spec/system/test_spec.rb")
     executable("bin/quality", "echo failed >> steps; exit 7")
     source = write("lib/large.rb", "def large\n#{"one\n" * 16}end\n")
-    expect(verify("--quality", "bin/quality").last).not_to be_success
+    output, error, status = verify("--quality", "bin/quality")
+    expect(status).not_to be_success
+    expect(output).not_to include("Recommended next step")
+    expect(error).not_to be_empty
     expect(File).not_to exist(File.join(@root, "steps"))
     File.delete(source)
     expect(verify("--quality", "bin/quality").last.exitstatus).to eq(7)
     expect(steps).to eq(["failed"])
+  end
+
+  it "records separate start and finish observations outside the project when verification inputs move" do
+    source = write("lib/account.rb", "class Account; end\n")
+    write("spec/models/account_spec.rb")
+    commit
+    write("lib/account.rb", "class Account; def run; true; end; end\n")
+    executable("bin/quality", "printf '%s\\n' 'class Account; def run; false; end; end' > lib/account.rb")
+    changes = ActiveImpact::Changes.new(root: @root)
+    fingerprint = ActiveImpact::Verification::WorktreeFingerprint.new(changes, targets: [], options: {},
+      policy: {present: false, source_digest: "default"})
+    state = ActiveImpact::Verification::StateStore.new(fingerprint.project_id, fingerprint.worktree_id, root: @root)
+
+    output, error, status = verify("--quality", "bin/quality")
+
+    expect(status).to be_success, output + error
+    evidence = JSON.parse(File.read(state.path))
+    expect(File.expand_path(state.path)).not_to start_with("#{@root}/")
+    expect(evidence.fetch("status")).to eq("stale")
+    expect(evidence.fetch("start").fetch("identity_digest")).not_to eq(evidence.fetch("finish").fetch("identity_digest"))
+    expect(evidence.fetch("start").fetch("complete")).to be(true)
+    expect(evidence.fetch("finish").fetch("complete")).to be(true)
+    expect(File.read(state.path)).not_to include(@root)
+    expect(File.read(state.path)).not_to include("class Account")
+  ensure
+    FileUtils.rm_rf(File.dirname(state.path)) if state&.path
+    File.write(source, "class Account; end\n") if source && File.exist?(source)
   end
 end

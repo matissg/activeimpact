@@ -1,6 +1,39 @@
 module ActiveImpact
   VERSION: String
 
+  class CLI
+    def run: (Array[String] args) -> Integer
+  end
+
+  module Integration
+    module Codex
+      class SessionStart
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class TaskStart
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class PermissionRequest
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class Stop
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+
+      class Interrupt
+        def initialize: (?input: IO, ?output: IO, ?env: untyped, ?temp_root: String) -> void
+        def run: () -> Integer
+      end
+    end
+  end
+
   class FileStats
     attr_reader path: String
     attr_reader lines: Integer
@@ -27,6 +60,10 @@ module ActiveImpact
     def targets: () -> Array[String]
   end
 
+  interface _VerificationReceipt
+    def write: (Hash[Symbol, untyped]) -> bool
+  end
+
   class Audit
     def initialize: (String root) -> void
     def report: () -> Hash[Symbol, untyped]
@@ -34,8 +71,47 @@ module ActiveImpact
   end
 
   class Verification
-    def initialize: (_VerificationProject changes, _SpecTargets plan, ?quality: String?, ?prepare: String?, ?coverage: bool) -> void
+    def initialize: (_VerificationProject changes, _SpecTargets plan, ?quality: String?, ?prepare: String?,
+      ?coverage: bool, ?impact: bool, ?fingerprint_policy: Hash[Symbol, untyped]?,
+      ?size_outcome: Hash[Symbol, untyped], ?recommendation: Hash[Symbol, untyped],
+      ?receipt: _VerificationReceipt?) -> void
     def run: () -> void
+
+    class HostRequest
+      attr_reader base: String
+      attr_reader head: String
+      attr_reader inputs_digest: String
+      attr_reader content_digest: String
+      attr_reader analyzer_version: String
+      attr_reader required_suite: String
+      attr_reader eligible_spec_count: Integer
+      attr_reader target_digest: String
+      attr_reader target_count: Integer
+    end
+
+    class HostEvidence
+      attr_reader suite: String
+      attr_reader status: String
+      attr_reader complete: bool
+      attr_reader base: String
+      attr_reader head: String
+      attr_reader inputs_digest: String
+      attr_reader content_digest: String
+      attr_reader analyzer_version: String
+      attr_reader eligible_spec_count: Integer
+    end
+
+    class TrustedHostAdapter
+      def evidence_for: (HostRequest request) -> HostEvidence
+    end
+
+    class Evidence
+      def initialize: (changes: untyped, plan: SpecPlan, scope: untyped, size: Hash[Symbol, untyped],
+        fingerprint_policy: Hash[Symbol, untyped], ?impact: bool, ?receipt_path: String?,
+        ?trusted_host_adapter: TrustedHostAdapter?, ?hooks: Hash[Symbol, String], ?coverage: bool) -> void
+      def to_h: () -> Hash[Symbol, untyped]
+      def exit_status: (Hash[Symbol, untyped] result) -> Integer
+    end
 
     class SpecPlan
       def initialize: (root: String, paths: Array[String], ?affected: Array[String], ?predecessors: Hash[String, Hash[Symbol, untyped]]) -> void
@@ -49,5 +125,17 @@ module ActiveImpact
   class SpecPlan < Verification::SpecPlan
     def initialize: (_ChangedPaths changes, ?affected: Array[String]) -> void
     def to_h: () -> { targets: Array[String], unmapped: Array[String], mappings: Hash[String, Array[String]] }
+  end
+
+  module Presentation
+    class CorrectiveFeedback
+      def initialize: (Hash[Symbol | String, untyped] report, ?verification: Hash[Symbol | String, untyped]?) -> void
+      def to_h: () -> Hash[String, untyped]
+    end
+
+    class Review
+      def initialize: (Hash[Symbol | String, untyped] report, ?verification: Hash[Symbol | String, untyped]?) -> void
+      def render: (?summary: bool) -> String
+    end
   end
 end

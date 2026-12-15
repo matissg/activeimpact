@@ -10,7 +10,6 @@ module ActiveImpact
     class Overview
       SCHEMA_VERSION = 1
       METRICS_VERSION = "1"
-      METHOD_LIMIT = SizeCheck::METHOD_LIMIT
 
       def self.provenance(root)
         revision, _error, status = Open3.capture3("git", "--no-optional-locks", "rev-parse", "HEAD", chdir: root)
@@ -72,7 +71,7 @@ module ActiveImpact
       def long_method_count
         @files.sum do |row|
           next 0 unless SourceGroup.ruby?(row[:path])
-          row[:methods].count { |method| method[:lines] > METHOD_LIMIT }
+          row[:methods].count { |method| method[:lines] > SizeCheck::METHOD_LIMIT }
         end
       end
 

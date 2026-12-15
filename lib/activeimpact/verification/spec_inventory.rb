@@ -5,6 +5,7 @@ require_relative "../verification"
 module ActiveImpact
   class Verification::SpecInventory
     EXCLUDED = %w[spec/support/ spec/factories/ spec/fixtures/].freeze
+    private_constant :EXCLUDED
 
     attr_reader :specs
 

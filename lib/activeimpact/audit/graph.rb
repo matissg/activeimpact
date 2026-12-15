@@ -4,6 +4,7 @@ module ActiveImpact
   class Audit
     class Graph
       EDGE_KINDS = {partial: :render, template: :render, contextual: :dynamic}.freeze
+      private_constant :EDGE_KINDS
       attr_reader :edges, :incoming, :outgoing
 
       def initialize(index, historical: {})

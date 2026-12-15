@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.0.alpha.5 (unreleased)
+
+- Direct Ruby importers must switch `activeimpact/commands/` to `activeimpact/command/` and `ActiveImpact::Commands` to `ActiveImpact::Command` for audit, inspect and snapshot. CLI names are unchanged.
+- Distinguish direct plans from caller-aware impact and show which specs the caller analysis adds.
+- Warn when RSpec exits successfully but a requested receipt cannot confirm execution of the selected specs.
+- Reject filters, dry runs and empty suites during full contributor checks. Focused Rake tasks remain serial.
+- Assess verification receipts against current worktree inputs, plan recommendations and size policy.
+- Require explicit trusted host evidence for broader full-suite coverage and preserve unmapped-source review requirements.
+- Format deterministic, bounded corrective actions from review findings and required verification evidence.
+- Add an opt-in, versioned Codex SessionStart adapter with private baseline recovery.
+- Add one bounded, verified Codex continuation with durable cancellation, approval-request suppression and human handoff.
+- Document registry installation, alpha.4 migration, local review and evidence retention; add a typed CLI entry point.
+
 ## 0.1.0.alpha.4
 
 - Add a versioned architecture snapshot and side-by-side comparison of source groups, relationships, methods, reachability and discovery quality.

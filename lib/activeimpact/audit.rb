@@ -23,19 +23,15 @@ module ActiveImpact
       "Routes, templates, scheduled jobs and call effects use bounded conventions. Dynamic dispatch can hide callers.",
       "Reachability is file-level. A branch count or repeated method body does not establish a defect."
     ].freeze
+    private_constant :SCHEMA_VERSION, :LIMITATIONS
 
     def self.test?(path)
       Architecture::SourceGroup.test?(path)
     end
 
-    def self.impact(changes)
-      index = Index.new(changes.root)
-      historical = Hash.new { |hash, name| hash[name] = [] }
-      changes.previous_sources.each do |path, source|
-        RubyFacts.new(source, path).constants.each { |name| historical[name] << path }
-      rescue ArgumentError => error
-        index.warn(path: path, kind: :baseline_parse, message: "Baseline #{error.message}")
-      end
+    def self.impact(changes, index: nil)
+      index ||= Index.new(changes.root)
+      historical = index.previous_constants(changes.previous_sources)
       graph = Graph.new(index, historical: historical)
       affected, predecessors = graph.affected_with_predecessors(changes.paths)
       edges = graph.edges.select { |edge| affected.include?(edge[:target]) }

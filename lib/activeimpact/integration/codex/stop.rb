@@ -1,0 +1,91 @@
+# frozen_string_literal: true
+
+require "timeout"
+require "tmpdir"
+require_relative "hook_input"
+require_relative "hook_output"
+require_relative "task_context"
+require_relative "task_state"
+require_relative "stop_assessment"
+require_relative "stop_decision"
+require_relative "turn_hook"
+
+module ActiveImpact
+  module Integration
+    module Codex
+      class Stop
+        MAX_RUNTIME = 2.5
+        MESSAGES = {
+          unknown_version: "ActiveImpact Stop hook version is unknown; no continuation was requested.",
+          invalid_scope: "ActiveImpact cannot verify this implementation turn's scope; no continuation was requested.",
+          unavailable: "ActiveImpact task evidence is unavailable or corrupt; no continuation was requested.",
+          timeout: "ActiveImpact Stop assessment timed out; no continuation was requested."
+        }.freeze
+
+        def initialize(input: $stdin, output: $stdout, env: ENV, temp_root: Dir.tmpdir)
+          @input, @output, @env, @temp_root = input, output, env, temp_root
+        end
+
+        def run
+          return 0 unless TurnHook.enabled?(@env)
+          return fallback(MESSAGES.fetch(:unknown_version)) unless TurnHook.supported_version?(@env)
+          payload = HookInput.parse(@input)
+          return 0 unless TurnHook.event?(payload, "Stop")
+          return 0 unless TurnHook.implementation_permission?(payload)
+          return fallback(MESSAGES.fetch(:invalid_scope)) unless supported_payload?(payload)
+          Timeout.timeout(MAX_RUNTIME) { process(payload) }
+        rescue Timeout::Error
+          fallback(MESSAGES.fetch(:timeout))
+        rescue
+          fallback(MESSAGES.fetch(:unavailable))
+        end
+
+        private
+
+        def supported_payload?(payload)
+          TurnHook.valid_identity?(payload) && [true, false].include?(payload["stop_hook_active"])
+        end
+
+        def process(payload)
+          context = TaskContext.new(payload: payload, temp_root: @temp_root)
+          root = context.root
+          return fallback(MESSAGES.fetch(:invalid_scope)) unless root
+          task = context.state
+          cancellation = task.cancellation
+          return finish_turn(context.session, payload) if cancellation.status == :ready
+          return fallback(MESSAGES.fetch(:unavailable)) unless cancellation.status == :missing
+          approval = task.approval_request
+          return finish_turn(context.session, payload) if approval.status == :ready
+          return fallback(MESSAGES.fetch(:unavailable)) unless approval.status == :missing
+          handoff = task.handoff
+          return finish_turn(context.session, payload) if handoff.status == :ready
+          return fallback(MESSAGES.fetch(:unavailable)) unless handoff.status == :missing
+          assess_task(task, payload, root, context.session)
+        end
+
+        def finish_turn(session, payload)
+          session.finish_turn(turn_id: payload.fetch("turn_id"))
+          HookOutput.write(@output, nil)
+        end
+
+        def assess_task(task, payload, root, session)
+          scope = task.read
+          return fallback(MESSAGES.fetch(:unavailable)) unless scope.status == :ready
+          attempt = task.attempt
+          return fallback(MESSAGES.fetch(:unavailable)) unless %i[ready missing].include?(attempt.status)
+          receipt = (attempt.status == :ready) ? task.retry_receipt_path : task.receipt_path
+          outcome = StopAssessment.new(root: root, scope: scope.state, receipt_path: receipt).call
+          decision = StopDecision.new(task: task, payload: payload, scope: scope.state,
+            attempt: attempt, outcome: outcome, session: session).call
+          HookOutput.write(@output, decision)
+        end
+
+        def fallback(message)
+          HookOutput.write(@output, {systemMessage: message})
+        end
+
+        private_constant :MAX_RUNTIME, :MESSAGES
+      end
+    end
+  end
+end

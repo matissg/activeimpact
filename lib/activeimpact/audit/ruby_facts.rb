@@ -20,6 +20,7 @@ module ActiveImpact
         event: %i[instrument]
       }.freeze
       EFFECT_BY_CALL = EFFECTS.flat_map { |kind, names| names.product([kind]) }.to_h.freeze
+      private_constant :EFFECTS, :EFFECT_BY_CALL
       attr_reader :references, :effects, :warnings, :metrics, :fingerprints
 
       def initialize(source, path)
@@ -29,6 +30,7 @@ module ActiveImpact
         @warnings = []
         @metrics = []
         @fingerprints = {}
+        @local_strings = nil
         @assignments = []
         @routes = RailsCalls.new(path, references, warnings)
         # A template runs inside a rendering method, where yield is valid.
@@ -47,7 +49,7 @@ module ActiveImpact
         previous = @decisions
         @decisions = 0
         index = entries.size
-        super
+        with_local_strings { super }
         entry = entries[index]
         @metrics << {name: entry.name, line: entry.line, lines: entry.lines, decisions: @decisions}
         if entry.lines >= 3
@@ -59,9 +61,17 @@ module ActiveImpact
 
       %i[if unless while until for when in rescue rescue_modifier and or].each do |kind|
         define_method(:"visit_#{kind}_node") do |node|
+          @local_strings&.clear
           @decisions += 1 if @decisions
           super(node)
+          @local_strings&.clear
         end
+      end
+
+      def visit_block_node(node)
+        super
+      ensure
+        @local_strings&.clear
       end
 
       def visit_call_node(node)
@@ -79,6 +89,16 @@ module ActiveImpact
             super
           end
         end
+      end
+
+      private
+
+      def with_local_strings
+        previous = @local_strings
+        @local_strings = {}
+        yield
+      ensure
+        @local_strings = previous
       end
     end
   end
