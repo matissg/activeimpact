@@ -159,6 +159,28 @@ RSpec.describe "RSpec receipt execution evidence" do
     bundle_environment
   end
 
+  it "warns once when RSpec runs Price but skips the selected Cart example" do
+    write("lib/cart.rb", 'require_relative "price"; module Cart; def self.total; Price.v * 2; end; end')
+    write("spec/cart_spec.rb", 'require_relative "../lib/cart"; RSpec.describe(Cart) { it { expect(Cart.total).to eq(2) } }')
+    price_project(examples: 'require_relative "../lib/price"; RSpec.describe(Price) { it { expect(Price.v).to be_positive } }')
+
+    Dir.mktmpdir("activeimpact-rspec-evidence-") do |directory|
+      path = receipt_path(directory)
+      output, error, status = verify_receipt(path, env: {"SPEC_OPTS" => "-e Price"})
+      saved = receipt(path)
+
+      expect(status).to be_success, output + error
+      expect(output).to include("1 example, 0 failures")
+      expect(error.lines.size).to eq(1)
+      expect(error).to include("selected verification remains unconfirmed", "filters", "activeimpact evidence")
+      expect(saved).to include("result" => "passed")
+      expect(saved.dig("rspec", "execution", "targets")).to contain_exactly(
+        include("defined" => 1, "started" => 1), include("defined" => 1, "started" => 0)
+      )
+      expect(assess_receipt(path).dig("evidence", "receipt", "reason")).to eq("execution_proof_insufficient")
+    end
+  end
+
   it "accepts a real passing run and stores only per-target execution counts" do
     price_project
 
@@ -170,6 +192,7 @@ RSpec.describe "RSpec receipt execution evidence" do
 
       expect(status).to be_success, output + error
       expect(output).to include("1 example, 0 failures")
+      expect(error).to be_empty
       expect(saved).to include("schema_version" => 2)
       expect(execution).to include("status" => "complete", "complete" => true, "dry_run" => false)
       expect(execution.fetch("targets")).to contain_exactly(
@@ -227,6 +250,7 @@ RSpec.describe "RSpec receipt execution evidence" do
       execution = receipt(path).dig("rspec", "execution")
 
       expect(status.exitstatus).to eq(1), error
+      expect(error).not_to include("unconfirmed")
       expect(execution.fetch("targets")).to contain_exactly(
         include("defined" => 1, "started" => 1, "passed" => 0, "failed" => 1)
       )
@@ -338,6 +362,7 @@ RSpec.describe "RSpec receipt execution evidence" do
       target = receipt(path).dig("rspec", "execution", "targets").first
 
       expect(status).to be_success, error
+      expect(error).to include("selected verification remains unconfirmed")
       expect(target).to include("defined" => 2, "started" => 2, "passed" => 0, "pending" => 2)
       expect(assess_receipt(path).dig("evidence", "receipt", "status")).to eq("insufficient")
     end
@@ -352,6 +377,7 @@ RSpec.describe "RSpec receipt execution evidence" do
       execution = receipt(path).dig("rspec", "execution")
 
       expect(status).to be_success, error
+      expect(error).to include("selected verification remains unconfirmed")
       expect(execution).to include("dry_run" => true)
       expect(execution.dig("targets", 0)).to include("passed" => 1)
       expect(assess_receipt(path, env: {"SPEC_OPTS" => nil}).dig("evidence", "receipt", "status")).to eq("insufficient")
@@ -388,6 +414,7 @@ RSpec.describe "RSpec receipt execution evidence" do
       _output, error, status = verify_receipt(path, env: bundle_environment)
 
       expect(status).to be_success, error
+      expect(error).to include("selected verification remains unconfirmed")
       expect(receipt(path).dig("rspec", "execution")).to include("status" => "unavailable", "reason" => "missing")
       expect(assess_receipt(path).dig("evidence", "receipt", "status")).to eq("insufficient")
     end

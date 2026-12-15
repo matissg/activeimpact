@@ -7,6 +7,19 @@ module ActiveImpact
   class Verification::ReceiptEvidence
     Result = Data.define(:status, :reason, :coverage, :rspec_status)
 
+    def self.execution_status(proof)
+      return :unavailable unless proof&.status == :complete
+      return :incomplete if proof.dry_run || !proof.targets.all? { |target| fully_executed?(target) }
+      return :passed if proof.targets.all? { |target| target.passed.positive? && target.failed.zero? }
+      :not_passing
+    end
+
+    def self.fully_executed?(target)
+      outcomes = target.passed + target.failed + target.pending
+      target.defined_count.positive? && target.started == target.defined_count && outcomes == target.started
+    end
+    private_class_method :fully_executed?
+
     def initialize(path:, changes:, plan:, recommendation:, size:, observation:, fingerprint:)
       @path, @changes, @plan, @recommendation, @size = path, changes, plan, recommendation, size
       @observation, @fingerprint = observation, fingerprint
@@ -29,9 +42,10 @@ module ActiveImpact
       @rspec_status = @payload.dig("rspec", "status")
       return result("insufficient", "verification_skipped") if skipped_without_targets?
       return result("rejected", "receipt_not_passing") if failed_hook? || failed_before_rspec?
-      return result("insufficient", "execution_proof_unavailable") unless execution_available?
-      return result("insufficient", "execution_proof_insufficient") unless execution_proven?
-      return passing_result if passing_receipt?
+      execution = execution_status
+      return result("insufficient", "execution_proof_unavailable") if execution == :unavailable
+      return result("insufficient", "execution_proof_insufficient") if execution == :incomplete
+      return passing_result if execution == :passed && passing_receipt?
       return result("rejected", "receipt_not_passing") if @rspec_status == "failed"
       result("insufficient", "execution_proof_insufficient")
     end
@@ -83,33 +97,15 @@ module ActiveImpact
 
     def passing_receipt?
       @payload["result"] == "passed" && @rspec_status == "passed" &&
-        @payload.dig("rspec", "exit_status") == 0 && passing_execution? && hooks_passed?
+        @payload.dig("rspec", "exit_status") == 0 && hooks_passed?
     end
 
-    def execution_proven?
+    def execution_status
       proof = @payload.dig("rspec", "execution")
+      return :unavailable unless proof && proof["complete"]
       expected = @plan.targets.map { |path| Digest::SHA256.hexdigest(path.b) }.sort_by(&:b)
-      execution_available? && !proof["dry_run"] &&
-        proof["files_to_run"] == expected && target_coverage?(proof["targets"], expected)
-    end
-
-    def execution_available?
-      proof = @payload.dig("rspec", "execution")
-      proof && proof["status"] == "complete" && proof["complete"]
-    end
-
-    def target_coverage?(targets, expected)
-      targets.is_a?(Array) && targets.map { |target| target["sha256"] } == expected &&
-        targets.all? do |target|
-          outcomes = target["passed"] + target["failed"] + target["pending"]
-          target["defined"].positive? && target["started"] == target["defined"] && outcomes == target["started"]
-        end
-    end
-
-    def passing_execution?
-      @payload.dig("rspec", "execution", "targets").all? do |target|
-        target["passed"].positive? && target["failed"].zero?
-      end
+      return :incomplete unless proof["files_to_run"] == expected
+      self.class.execution_status(Verification::RSpecExecutionEvidence.from_validated_payload(proof))
     end
 
     def failed_hook?

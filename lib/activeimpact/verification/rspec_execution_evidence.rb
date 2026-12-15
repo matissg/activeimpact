@@ -48,6 +48,13 @@ module ActiveImpact
         :argument_limit if targets.sum(&:bytesize) > MAX_ARGUMENT_BYTES
       end
 
+      def self.from_validated_payload(payload)
+        targets = payload["targets"].map do |target|
+          Target.new(*target.values_at("sha256", "defined", "started", "passed", "failed", "pending"))
+        end
+        Proof.new(:complete, nil, payload["dry_run"], payload["files_to_run"], targets)
+      end
+
       def self.valid_target_list?(targets, files_to_run)
         targets.is_a?(Array) && targets.size <= max_targets && valid_digest_list?(files_to_run) &&
           targets.all? { |target| valid_target?(target) } && targets.map { |target| target["sha256"] } == files_to_run
@@ -100,7 +107,7 @@ module ActiveImpact
         payload = read_payload
         return self.class.unavailable(:malformed) unless valid_shape?(payload)
         return self.class.unavailable(:mismatch) unless payload["files_to_run"] == @target_digests
-        proof(payload)
+        self.class.from_validated_payload(payload)
       rescue Errno::ENOENT
         self.class.unavailable(:missing)
       rescue ArgumentError, EncodingError, JSON::ParserError, SystemCallError
@@ -153,13 +160,6 @@ module ActiveImpact
           payload["status"] == "complete" && payload["complete"].equal?(true) &&
           [true, false].include?(payload["dry_run"]) &&
           self.class.valid_target_list?(payload["targets"], payload["files_to_run"])
-      end
-
-      def proof(payload)
-        targets = payload["targets"].map do |target|
-          Target.new(*target.values_at("sha256", "defined", "started", "passed", "failed", "pending"))
-        end
-        Proof.new(:complete, nil, payload["dry_run"], payload["files_to_run"], targets)
       end
 
       def exact_fields?(value, fields)

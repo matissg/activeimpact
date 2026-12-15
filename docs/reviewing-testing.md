@@ -336,7 +336,16 @@ defined, started, passed, failed and pending counts, digests of the selected
 files, and whether RSpec ran in dry-run mode. It contains no target paths,
 absolute paths, example text, command output or environment values.
 
-Receipt schema 2 requires completed, non-dry execution and at least one passing
+A receipt with `result: "passed"` records process success. For example,
+`SPEC_OPTS="-e Price"` can run just the price example even when `--impact`
+selected both price and cart. RSpec can exit 0 while the cart example never
+starts. With a receipt, `verify` warns on stderr when a successful process
+leaves selected execution unconfirmed. Clear filters and `--dry-run` and
+rerun with a fresh receipt. Without a receipt, `verify` skips proof capture.
+
+**Automation that requires proof must check `evidence` and require exit 0.**
+The assessment checks both what ran and whether it covers the current change.
+For schema 2, this requires completed, non-dry execution and at least one passing
 example for every selected target. Filtered, skipped, pending-only, uncovered,
 interrupted or unavailable runs remain insufficient. Schema 1 receipts remain
 readable, but they lack execution proof and cannot satisfy verification. Run
@@ -358,8 +367,9 @@ records RSpec as skipped. If the selected inputs change during execution, the
 receipt is stale and verify exits unsuccessfully.
 
 ```sh
+proof_dir="$(mktemp -d)"
 bundle exec activeimpact verify --impact --base main --trusted-policy \
-  --receipt /tmp/activeimpact-verify.json
+  --receipt "$proof_dir/check.json"
 ```
 
 CLI success returns exit status `0`; invalid input and analysis errors return
@@ -375,7 +385,7 @@ current revision, inputs, target set, policy and recommendation:
 
 ```sh
 bundle exec activeimpact evidence --impact --base main --trusted-policy \
-  --receipt /tmp/activeimpact-verify.json --json
+  --receipt "$proof_dir/check.json" --json
 ```
 
 The command reuses `SpecPlan` and `Verification::Scope`; it preserves all
@@ -412,3 +422,8 @@ Only an adapter object explicitly passed to the Ruby evidence API is trusted;
 the CLI has no shell or adapter configuration option. A complete host result
 can cover a selected subset, but a failed full run conflicts with a passing
 selected receipt for the same inputs.
+
+When no trusted adapter is attached, a passing selected receipt still leaves
+`full_suite_required` open. Run the project's full suite, record the revision,
+inputs and result, and hand them to the reviewer for a manual decision. Rake
+output and ordinary CI logs cannot satisfy the CLI evidence check.

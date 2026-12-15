@@ -60,17 +60,16 @@ module ActiveImpact
       invalid = targets.reject { |path| safe_target?(root, path) }
       raise ArgumentError, "RSpec targets no longer point to regular project spec files: #{invalid.join(", ")}" if invalid.any?
       raise ArgumentError, "ActiveImpact bounds this RSpec invocation to #{Verification::RSpecExecutionEvidence.max_targets} selected specs or #{Verification::RSpecExecutionEvidence.max_argument_bytes} path bytes; reduce scope or use full-suite trusted host evidence." if Verification::RSpecExecutionEvidence.limit_reason(targets)
-      @execution_capture = Verification::RSpecExecutionEvidence.new(root: root, targets: targets) if @receipt
-      arguments = @execution_capture&.arguments || []
-      environment = coverage_environment(root, targets).merge(@execution_capture&.environment || {})
-      run_step(:rspec, "bundle", "exec", "rspec", *arguments, *targets, env: environment)
+      capture = Verification::RSpecExecutionEvidence.new(root: root, targets: targets) if @receipt
+      environment = coverage_environment(root, targets).merge(capture&.environment || {})
+      run_step(:rspec, "bundle", "exec", "rspec", *capture&.arguments, *targets, env: environment)
     ensure
-      @execution_proof = @execution_capture.read if @execution_capture
+      @execution_proof = capture.read if capture
     end
 
     def handle_run
-      warn @size_outcome[:error] if @size_outcome.fetch(:status) == "failed"
-      run_suite unless @size_outcome.fetch(:status) == "failed"
+      return warn @size_outcome[:error] if @size_outcome.fetch(:status) == "failed"
+      run_suite
     rescue Interrupt
       @interrupted = true
       @steps[@current_step] = step_result("interrupted", signal: 2) if @current_step
@@ -82,15 +81,18 @@ module ActiveImpact
       finish = @fingerprint.capture
       @freshness = freshness(start, finish)
       save_state(status: @freshness, start: start.to_h, finish: finish.to_h)
+      return unless @receipt
       write_receipt(start, finish)
+      return unless @steps[:rspec][:status] == "passed" && ReceiptEvidence.execution_status(@execution_proof) != :passed
+      warn "RSpec exited successfully, but selected verification remains unconfirmed. Rerun without filters or --dry-run " \
+        "using a new receipt, or check this receipt with activeimpact evidence."
     end
 
     def run_step(step, program, *args, env:)
       @current_step = step
-      result = execute(program, *args, env: env)
-      @steps[step] = result
+      @steps[step] = execute(program, *args, env: env)
       @current_step = nil
-      result[:status] == "passed"
+      @steps[step][:status] == "passed"
     end
 
     def step_result(status, exit_status: nil, signal: nil)
@@ -102,10 +104,9 @@ module ActiveImpact
       return 128 + interrupted_step[:signal] if interrupted_step
       failure = @steps.values.find { |step| step[:status] == "failed" }
       return failure[:exit_status] || 1 if failure
-      return 1 if @size_outcome.fetch(:status) == "failed" || @run_error
+      return 1 if @size_outcome.fetch(:status) == "failed" || @run_error || @receipt_write_failed
       return 1 if (@receipt || @fingerprint.project_id) && @steps[:rspec][:status] != "skipped" &&
         %w[stale unknown].include?(@freshness)
-      return 1 if @receipt_write_failed
       0
     end
 
@@ -121,7 +122,6 @@ module ActiveImpact
     end
 
     def write_receipt(start, finish)
-      return unless @receipt
       @receipt.write(@receipt.payload(start: start, finish: finish, freshness: @freshness,
         plan: @plan, size: @size_outcome, recommendation: @recommendation,
         steps: @steps, result: overall_result, execution: @execution_proof))
@@ -136,8 +136,7 @@ module ActiveImpact
     end
 
     def save_state(state)
-      return unless @state_store
-      return if @state_store.write(state)
+      return if !@state_store || @state_store.write(state)
       warn "Could not record ActiveImpact verification freshness state."
     rescue
       warn "Could not record ActiveImpact verification freshness state."
