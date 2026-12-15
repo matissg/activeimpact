@@ -68,8 +68,8 @@ same analyzer version. Alpha.5 Codex hooks are opt-in and have no installation
 or project-state migration step for CLI-only users. Adding the gem does not
 install hooks or edit global configuration.
 Alpha releases can change before 1.0, so keep the version constraint explicit.
-The gemspec declares Ruby 3.2 as its minimum; the configured CI matrix targets
-Ruby 3.3.14, 3.4.13 and 4.0.10, so it does not include that minimum. To
+The gemspec requires Ruby 3.2 or newer. GitHub Actions tests Ruby 3.4.13
+and 4.0.10. Ruby 3.2 and 3.3 are outside the CI matrix. To
 uninstall the gem, remove its Gemfile entry and run `bundle install`. If you
 installed the optional Codex hooks, remove only their event entries and copied
 scripts as described in

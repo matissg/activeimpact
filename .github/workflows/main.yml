@@ -20,7 +20,6 @@ jobs:
     strategy:
       matrix:
         ruby:
-          - '3.3.14'
           - '3.4.13'
           - '4.0.10'
 
