@@ -18,8 +18,9 @@ module ActiveImpact
         options = parse(args)
         baseline = Architecture::Snapshot.load(options[:compare]) if options[:compare]
         reject_collision(options)
-        report = ::ActiveImpact::Audit.new(options[:root]).report
-        comparison = comparison_for(baseline, report)
+        audit = ::ActiveImpact::Audit.new(options[:root])
+        report = audit.report
+        comparison = comparison_for(baseline, report, layout: audit.layout)
         save_snapshot(options[:save], report[:architecture]) if options[:save]
         if options[:json]
           data = options[:summary] ? Presentation::Summary.snapshot(report[:architecture], comparison) : payload(report[:architecture], comparison)
@@ -52,10 +53,10 @@ module ActiveImpact
         raise ArgumentError, "Snapshot output cannot replace its comparison input"
       end
 
-      def comparison_for(baseline, report)
+      def comparison_for(baseline, report, layout:)
         return unless baseline
         Architecture::Comparison.new(baseline: baseline, current: report[:architecture],
-          files: report[:files], edges: report[:edges])
+          files: report[:files], edges: report[:edges], layout: layout)
       end
 
       def payload(snapshot, comparison)

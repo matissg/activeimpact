@@ -13,9 +13,11 @@ module ActiveImpact
       def to_h(explain:)
         fields = @plan.counts.merge(base: @changes.base, recommendation: @recommendation,
           changed_count: @changes.paths.size, changed: Summary.rows(@changes.paths),
+          **@plan.layout.to_h, layout_omissions: Summary.rows(@plan.layout.omissions),
           verification_scope: verification_scope, warning_scope: warning_scope,
           targets: PlanExplanation.new(@plan).to_h(include_paths: explain), unmapped: Summary.rows(@plan.unmapped),
           unsupported: Summary.rows(@plan.unsupported), exclusions: Summary.rows(@plan.exclusions),
+          unassessed_paths: Summary.rows(@plan.unassessed_paths),
           fallback_causes: Summary.rows(@plan.fallback_causes.sort_by { |item| [-item[:raw_match_count], item[:source]] }))
         fields.merge!(impact_fields) if @impact.key?(:affected)
         Summary.payload(@impact.key?(:affected) ? "impact" : "plan", fields)

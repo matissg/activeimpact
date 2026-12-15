@@ -57,4 +57,16 @@ RSpec.describe "CI impact summary validation" do
     expect(scope_status).not_to be_success
     expect(base_status).not_to be_success
   end
+
+  it "accepts the known inventory gap reasons and rejects unknown reasons" do
+    known, _, known_status = validate(JSON.generate(summary.merge(
+      recommendation: {action: "manual_review", reason_codes: %w[analysis_incomplete layout_incomplete unmapped_sources unsupported_executable]}
+    )))
+    _, unknown_error, unknown_status = validate(JSON.generate(summary.merge(
+      recommendation: {action: "manual_review", reason_codes: ["run-shell"]}
+    )))
+
+    expect(known_status).to be_success, known + unknown_error
+    expect(unknown_status).not_to be_success
+  end
 end

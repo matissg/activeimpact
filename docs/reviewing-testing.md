@@ -92,9 +92,17 @@ input and analysis errors exit `4` for `review`; the other commands return `1`
 for invalid input or analysis failure. `verify` can also return hook or RSpec
 process statuses.
 
-With the default method limit, changing `Catalog#work` from 15 to 16 body lines
-reports `size_growth` and status `3`. This is the relevant summary excerpt from
-the alpha.5 CLI:
+Size findings compare the same definition in the selected base and worktree.
+For a class already at 160 body lines with a configured limit of 150, adding
+one line produces `160 → 161 (+1)`, reports previous excess 10, allows 160 for
+this change and requires removing one line. The action does not ask for cleanup
+of the historical 10-line excess. An unchanged 160-line body is informational;
+shrinking it to 159 is reported as an improvement, and shrinking it to 150
+resolves the debt. A policy limit change is labeled separately from source
+growth. Ambiguous duplicate or renamed definitions do not borrow an unmeasured
+baseline size.
+
+This is the structured finding excerpt for the 160-to-161 case:
 
 ```json
 {
@@ -108,19 +116,27 @@ the alpha.5 CLI:
         "code": "size_growth",
         "severity": "error",
         "location": {"path": "lib/catalog.rb", "line": 2, "definition": "Catalog#work"},
-        "evidence": {"kind": "method", "lines": 16, "limit": 15, "allowed": 15},
-        "action": "Reduce the changed definition to its configured limit before continuing."
+        "evidence": {
+          "kind": "class", "previous_size": 160, "current_size": 161,
+          "signed_change": 1, "previous_limit": 150, "limit": 150,
+          "allowed": 160, "previous_excess": 10, "existing_debt": true,
+          "required_reduction": 1, "change_status": "growth_of_existing_debt"
+        },
+        "evidence_basis": "measured_definition_delta",
+        "confidence": "high",
+        "action": "Remove the added lines or reduce this definition to its allowed size."
       }
     ]
   }
 }
 ```
 
-Reduce the body to 15 lines and rerun the same command. The corrected report
-has status `0` and an empty finding list:
+Remove the added line or extract the new behavior, then rerun the same command.
+Reducing the definition to 150 resolves the old debt and leaves only an
+informational record:
 
 ```json
-{"result":"clean","exit_code":0,"findings":{"total":0,"omitted":0,"examples":[]}}
+{"result":"clean","exit_code":0,"findings":{"total":1,"omitted":0,"examples":[{"code":"existing_size_debt","severity":"info","evidence":{"change_status":"resolved"}}]}}
 ```
 
 A changed `Loader.load` that calls `Object.const_get(name)` without a mapped
@@ -153,12 +169,25 @@ complete JSON report when you need all locations and evidence.
 
 Review JSON also includes `corrective_feedback`: at most three stable actions
 with a block, review or information decision, a fixed instruction, a structured
-relative location, a stable `next_check` key, omitted counts and a full local
-worktree evidence reference. Instructions use allowlisted reason codes; paths
-remain data and are never inserted into commands. The UTF-8 output limit is a
-safety bound, not an estimate of billed tokens. Ruby integrations can pass a
-current O2 verification assessment to `Presentation::Review`; a stale receipt
-then requests only the verification required by the current recommendation.
+relative location, evidence basis and confidence, a stable `next_check` key,
+omitted counts and a full local worktree evidence reference. It stays within
+4,096 encoded UTF-8 bytes. Instructions use allowlisted reason codes; paths
+remain data and are never inserted into commands. This byte limit is a safety
+bound, not an estimate of billed tokens. A summary keeps at most five finding
+examples, including the leading blocker and a material scope gap when present.
+Omitting details does not change severity counts, decisions, selected targets
+or saved receipts. Omit `--summary` for all local findings. Ruby integrations
+can pass a current verification assessment to `Presentation::Review`; a stale
+receipt then requests only the verification required by the current recommendation.
+
+Each actionable finding states its evidence basis and confidence. Size checks
+compare measured definition sizes. Duplicate-body and dynamic-reference
+findings compare available prior facts. When an unchanged file participates in
+a duplicate group, the compact report says `no_comparable_baseline`; it does not
+claim the relationship was introduced. Architecture snapshots retain each
+group's maximum method, so decision deltas are labeled as matched only when
+the maximum method's path and name agree in both snapshots. Other per-method
+decision changes cannot be inferred from these compact snapshots.
 
 Opt-in Codex SessionStart and one-correction adapters are available under
 [`examples/codex`](../examples/codex/README.md). It stores a private, versioned
@@ -193,6 +222,11 @@ detected. Symlinked inputs are not followed and make the identity unknown.
 Digests do not contain source bytes or grant trust by themselves. User-global
 RSpec options and `SPEC_OPTS` are part of the execution environment and are
 outside this worktree identity.
+
+Alpha.6 writes receipt schema 4 and may read trusted local CI reports. Alpha.5
+does not understand those additions. On rollback, generate a fresh receipt under
+alpha.5 and omit `--ci-report`; the normal project test workflow does not depend
+on imported report files.
 
 ## Read the plan and impact together
 
@@ -234,8 +268,11 @@ spec executes the changed behavior.
 It has an `action` of `full_suite`, `selected_targets` or `manual_review` and
 keeps all applicable `reason_codes`. `near_full` applies at 80% of 20 or more
 eligible spec files. `shared_setup` applies when `verification_scope.recommend_full_suite`
-is true. `no_targets` records an empty selection. Shared setup takes precedence
-over empty selection. A recommendation leaves the selected files intact.
+is true. `no_targets` records an empty selection. `layout_incomplete`,
+`unmapped_sources`, `unsupported_executable` and `analysis_incomplete` require
+manual inventory or caller review.
+Shared setup takes precedence over empty selection. A recommendation leaves the
+selected files intact.
 
 `verification_scope.changes` gives the evidence for changed setup, including
 literal project files required by `.rspec`, conventional helpers, bundle files
@@ -254,6 +291,30 @@ distinguishing relevant, global and other diagnostics.
 `impact --format markdown` provides a short static plan for a terminal or a CI
 step summary. Use either `--format markdown` or `--json`; the CLI rejects both
 at once. Existing `impact --json` and `verify --impact` remain supported.
+
+### Component and package roots
+
+ActiveImpact discovers marked roots under `components/`, `engines/`, `packages/`
+and `packs/`, plus a Rails application nested under the Git root. A package root
+can use `package.yml` or conventional `app/`, `lib/`, `spec/`, `test/`, `config/`
+or `db/` paths. Root-level Rails and Ruby paths remain supported, and
+`app/components/` remains the view-component tree. For example, with
+`components/orders/package.yml` and a changed
+`components/orders/app/services/total.rb`, `plan` selects the local
+`components/orders/spec/services/total_spec.rb` convention. `impact` also adds
+statically resolved callers in other roots. The summary's `layout.project_roots`,
+`code_roots`, `spec_roots` and `omissions` show what the analyzer considered.
+
+Packwerk's `package.yml` is treated as bounded data. ActiveImpact does not
+enforce Packwerk dependencies or execute package configuration. A package root
+with a separate Gemfile or setup requires independent verification; the
+recommendation stays broad or asks for manual review. Unrecognized executable
+roots, ambiguous ownership, symlinks, excessive discovery and malformed
+manifests remain visible as inventory gaps. Use validated relative
+`project_roots` in the trusted policy for a nonstandard layout.
+Alpha.5 architecture snapshots used an older grouping contract and cannot prove
+the expanded alpha.6 inventory. Save a fresh snapshot with alpha.6 before later
+comparisons; historical snapshots are not upgraded by guessing missing roots.
 
 ### Size rules
 
@@ -389,8 +450,10 @@ bundle exec activeimpact evidence --impact --base main --trusted-policy \
 ```
 
 The command reuses `SpecPlan` and `Verification::Scope`; it preserves all
-recommendation reason codes, including overlapping `shared_setup`, `near_full`
-and `no_targets`. A receipt must be complete, current, passing and match the
+recommendation reason codes, including overlapping `shared_setup`, `near_full`,
+`no_targets` and inventory gap reasons. Receipt schema 3 adds inventory gap
+codes and schema 4 adds incomplete caller analysis. Schema 1 and 2 retain their
+original reason set. A receipt must be complete, current, passing and match the
 current base, head, worktree inputs, selected target digest, size limits,
 recommendation and verification context. Use the same `--impact`, `--quality`,
 `--prepare`, and `--coverage` options used by `verify` when matching its receipt;

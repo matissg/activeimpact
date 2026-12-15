@@ -1,0 +1,55 @@
+name: ActiveImpact CI evidence example
+
+on:
+  pull_request:
+
+jobs:
+  full-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Capture current ActiveImpact provenance
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set +e
+          bundle exec ruby -Ilib exe/activeimpact evidence --base "$BASE_SHA" --json > "$RUNNER_TEMP/provenance.json"
+          result=$?
+          set -e
+          test "$result" -eq 0 -o "$result" -eq 2
+      - name: Start SimpleCov when supported by the project bundle
+        run: |
+          if version=$(bundle exec ruby -e 'require "simplecov"; print Gem.loaded_specs.fetch("simplecov").version' 2>/dev/null); then
+            printf '%s\n' 'require "simplecov"; SimpleCov.start' > "$RUNNER_TEMP/activeimpact-coverage.rb"
+            echo "RUBYOPT=-r$RUNNER_TEMP/activeimpact-coverage.rb" >> "$GITHUB_ENV"
+            echo "ACTIVEIMPACT_SIMPLECOV_VERSION=$version" >> "$GITHUB_ENV"
+          fi
+      - name: Run full RSpec suite
+        id: specs
+        continue-on-error: true
+        run: |
+          bundle exec rspec --format progress --format json --out "$RUNNER_TEMP/rspec.json"
+      - name: Build bounded local report
+        if: always()
+        env:
+          ACTIVEIMPACT_PROVIDER_CONCLUSION: ${{ steps.specs.outcome }}
+          ACTIVEIMPACT_TEST_CONCLUSION: ${{ steps.specs.outcome }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/activeimpact-report"
+          bundle exec ruby -Ilib examples/github-actions/build-activeimpact-ci-report.rb \
+            "$RUNNER_TEMP/provenance.json" "$RUNNER_TEMP/rspec.json" \
+            coverage/.resultset.json "$RUNNER_TEMP/activeimpact-report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: activeimpact-ci-report
+          path: ${{ runner.temp }}/activeimpact-report/
+          if-no-files-found: warn

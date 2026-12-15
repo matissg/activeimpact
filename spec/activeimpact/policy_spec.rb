@@ -2,6 +2,7 @@
 
 require_relative "../support/repository"
 require "json"
+require "activeimpact/changes"
 require "activeimpact/policy"
 
 RSpec.describe "activeimpact policy" do
@@ -48,6 +49,37 @@ RSpec.describe "activeimpact policy" do
 
     expect(policy.uncertain_references).to eq("advisory")
     expect(policy.limits).to eq(method_limit: 15, type_limit: 150)
+  end
+
+  it "reuses an unchanged worktree policy without another Git lookup" do
+    write(".activeimpact.yml", policy_source)
+    commit
+    changes = ActiveImpact::Changes.new(root: @root)
+    expect(changes).not_to receive(:baseline_policy)
+
+    policy = ActiveImpact::Policy.new(changes)
+
+    expect(policy.limits).to eq(method_limit: 15, type_limit: 150)
+  end
+
+  it "validates project roots and unions working roots with the trusted base" do
+    write(".activeimpact.yml", "version: 1\nproject_roots:\n  - components/orders\n")
+    base = commit
+    write(".activeimpact.yml", "version: 1\nproject_roots:\n  - components/catalog\n")
+    changes = ActiveImpact::Changes.new(root: @root, base: base)
+    policy = ActiveImpact::Policy.new(changes, trusted: true)
+
+    expect(policy.configured_roots).to contain_exactly("components/orders", "components/catalog")
+    [
+      "version: 1\nproject_roots: ../outside\n",
+      "version: 1\nproject_roots:\n  - ../outside\n",
+      "version: 1\nproject_roots:\n  - .hidden/package\n",
+      "version: 1\nproject_roots:\n  - vendor/package\n",
+      "version: 1\nproject_roots:\n  - a\\b\n"
+    ].each do |source|
+      write(".activeimpact.yml", source)
+      expect { ActiveImpact::Policy.new(Struct.new(:root).new(@root)) }.to raise_error(ArgumentError, /policy/i)
+    end
   end
 
   it "requires an explicit base for trusted policy mode" do

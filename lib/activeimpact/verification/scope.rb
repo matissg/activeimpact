@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "shellwords"
+require_relative "../project_layout"
 require_relative "../verification"
 
 module ActiveImpact
@@ -8,22 +9,26 @@ module ActiveImpact
     HELPERS = %w[spec/spec_helper.rb spec/rails_helper.rb spec_helper.rb rails_helper.rb].freeze
     private_constant :HELPERS
 
-    def initialize(root:, paths:, previous_paths: paths, previous_options: nil)
+    def initialize(root:, paths:, previous_paths: paths, previous_options: nil, layout: nil, targets: [])
       @root = File.realpath(root)
+      @layout = layout || ProjectLayout.new(@root)
       @paths = paths.to_set
       @previous_paths = previous_paths.to_set
       @limitations = []
       current = require_values(current_options)
-      before = if previous_options
-        require_values(previous_options)
-      elsif !@paths.include?(".rspec") && @previous_paths.any?
-        current
-      else
-        []
-      end
-      @required = required_files(current)
-      @previously_required = required_files(before, baseline: true)
+      initialize_required_files(current, previous_options)
       @shared_changes = @paths.sort.filter_map { |path| shared_change(path) }
+      independent_roots(paths + targets)
+      @layout.omissions.each { |message| @limitations << message }
+      unassessed_paths = paths.select { |path| @layout.unsupported_executable?(path) }
+      @limitations << "unsupported executable inputs need independent scope review: #{unassessed_paths.sort.join(", ")}" if unassessed_paths.any?
+    end
+
+    def coverage_environment(root, targets, enabled:)
+      return {} unless enabled
+      owners = targets.map { |path| @layout.owner(path) }.uniq
+      categories = targets.map { |path| @layout.local_path(path).split("/")[1] }.uniq
+      coverage_variables(root, owners, categories)
     end
 
     def to_h
@@ -34,13 +39,42 @@ module ActiveImpact
 
     private
 
+    def initialize_required_files(current, previous_options)
+      before = if previous_options
+        require_values(previous_options)
+      elsif !@paths.include?(".rspec") && @previous_paths.any?
+        current
+      else
+        []
+      end
+      @required = required_files(current)
+      @previously_required = required_files(before, baseline: true)
+    end
+
+    def coverage_variables(root, owners, categories)
+      env = {"COVERAGE" => "1", "COVERAGE_SNIPPETS" => "1"}
+      prefix = (owners.one? && owners.first != ".") ? owners.first : nil
+      scope = coverage_scope(prefix, owners, categories)
+      env["COVERAGE_ONLY"] = File.join(root, scope, "**/*") if scope
+      env
+    end
+
+    def coverage_scope(prefix, owners, categories)
+      return "**/app" if owners.size > 1
+      category = categories.first
+      base = [prefix, "app"].compact.join("/")
+      return "#{base}/#{category}" if categories.one? && %w[models components interactions services].include?(category)
+      base if File.directory?(File.join(@root, base))
+    end
+
     def shared_change(path)
-      return item(path, "rspec_options", "global", "changes RSpec's options for every invocation.") if path == ".rspec"
-      return item(path, "dependency_environment", "global", "changes the bundle used to load and run specs.") if %w[Gemfile Gemfile.lock].include?(path) || path.end_with?(".gemspec")
+      local = @layout.local_path(path)
+      return item(path, "rspec_options", "global", "changes RSpec's options for every invocation.") if local == ".rspec"
+      return item(path, "dependency_environment", "global", "changes the bundle used to load and run specs.") if %w[Gemfile Gemfile.lock].include?(local) || local.end_with?(".gemspec")
       return item(path, "rspec_require", "global", require_reason(path)) if @required.key?(path) || @previously_required.key?(path)
-      return item(path, "rspec_helper", "conventional", "a conventional RSpec helper changed; .rspec does not prove it is loaded globally.") if HELPERS.include?(path)
+      return item(path, "rspec_helper", "conventional", "a conventional RSpec helper changed; .rspec does not prove it is loaded globally.") if HELPERS.include?(local)
       return item(path, "rails_boot", "global", "changes Rails boot, application, routes, test environment or initializer setup.") if rails_boot?(path)
-      item(path, "spec_support", "potential", "a support file may be shared; global loading was not established.") if path.start_with?("spec/support/")
+      item(path, "spec_support", "potential", "a support file may be shared; global loading was not established.") if local.start_with?("spec/support/")
     end
 
     def require_reason(path)
@@ -54,8 +88,16 @@ module ActiveImpact
     end
 
     def rails_boot?(path)
-      %w[config/boot.rb config/application.rb config/environment.rb config/routes.rb config/environments/test.rb].include?(path) ||
-        path.start_with?("config/initializers/")
+      local = @layout.local_path(path)
+      %w[config/boot.rb config/application.rb config/environment.rb config/routes.rb config/environments/test.rb].include?(local) ||
+        local.start_with?("config/initializers/")
+    end
+
+    def independent_roots(paths)
+      roots = paths.map { |path| @layout.owner(path) }.uniq.select { |root| @layout.independent?(root) }
+      return if roots.empty?
+      @limitations << "independent project roots require their own verified bundle and setup: #{roots.sort.join(", ")}"
+      roots.each { |root| @shared_changes << item(root, "independent_context", "global", "this root has an independent bundle or gemspec.") }
     end
 
     def current_options

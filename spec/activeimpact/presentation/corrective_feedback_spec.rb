@@ -119,7 +119,7 @@ RSpec.describe ActiveImpact::Presentation::CorrectiveFeedback do
     result = feedback(report(findings: [finding("size_growth", "error", path: "lib/growth.rb")]))
     action = result.fetch("actions").first
 
-    expect(action.keys).to eq(%w[id reason decision severity location instruction next_check evidence_reference])
+    expect(action.keys).to eq(%w[id reason decision severity location instruction next_check evidence_basis confidence evidence evidence_reference])
     expect(action).to include("id" => "ai-size_growth-693451d0329af39b", "reason" => "size_growth",
       "decision" => "block", "severity" => "error", "next_check" => "rerun_size_check")
     expect(action.fetch("id")).to be_a(String)

@@ -73,7 +73,7 @@ while RubyGems can still resolve those dependencies.
 
 ```sh
 bundle exec rake build
-candidate_gem="$PWD/pkg/activeimpact-0.1.0.alpha.5.gem"
+candidate_gem="$PWD/pkg/activeimpact-0.1.0.alpha.6.gem"
 candidate_home="$(mktemp -d)"
 dependency_gems="$(gem env path)"
 (

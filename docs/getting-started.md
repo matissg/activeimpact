@@ -9,7 +9,7 @@ the target project's working directory. It does not boot Rails, need a sibling
 checkout, write global configuration, or require a hosted account.
 
 Check the [RubyGems versions page](https://rubygems.org/gems/activeimpact/versions)
-for `0.1.0.alpha.5`. If it is unavailable, follow the
+for `0.1.0.alpha.6`. If it is unavailable, follow the
 [local candidate instructions](contributing.md#install-a-local-candidate).
 For a published version, pin it in the target project's Gemfile.
 
@@ -17,7 +17,7 @@ For a published version, pin it in the target project's Gemfile.
 source "https://rubygems.org"
 
 group :development, :test do
-  gem "activeimpact", "= 0.1.0.alpha.5", require: false
+  gem "activeimpact", "= 0.1.0.alpha.6", require: false
 end
 ```
 
@@ -60,6 +60,14 @@ To move from alpha.4, change the Gemfile constraint to alpha.5 and run:
 bundle update activeimpact
 bundle exec activeimpact version
 ```
+
+To move from alpha.5 to alpha.6, update the explicit pin and run `bundle install`.
+Component-root discovery may expand the eligible spec inventory and therefore
+the required verification scope. Rebuild architecture snapshots because alpha.5
+used an earlier source-grouping contract. Alpha.6 receipt schema 4 and its
+offline CI report import are not readable by alpha.5; regenerate receipts after
+rollback. The CI report is optional, and ordinary local verification does not
+depend on it.
 
 The version 1 `.activeimpact.yml` policy needs no conversion. Existing alpha.4
 architecture snapshots remain readable; comparisons report the analyzer

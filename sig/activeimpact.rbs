@@ -108,9 +108,15 @@ module ActiveImpact
     class Evidence
       def initialize: (changes: untyped, plan: SpecPlan, scope: untyped, size: Hash[Symbol, untyped],
         fingerprint_policy: Hash[Symbol, untyped], ?impact: bool, ?receipt_path: String?,
-        ?trusted_host_adapter: TrustedHostAdapter?, ?hooks: Hash[Symbol, String], ?coverage: bool) -> void
+        ?trusted_host_adapter: TrustedHostAdapter?, ?hooks: Hash[Symbol, String], ?coverage: bool,
+        ?ci_report_path: String?) -> void
       def to_h: () -> Hash[Symbol, untyped]
       def exit_status: (Hash[Symbol, untyped] result) -> Integer
+    end
+
+    class CiReport
+      def initialize: (path: String, request: Hash[Symbol, untyped]) -> void
+      def to_h: () -> Hash[Symbol, untyped]
     end
 
     class SpecPlan

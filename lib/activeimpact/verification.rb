@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "project_files"
+require_relative "project_layout"
 
 module ActiveImpact
   class Verification
@@ -11,7 +12,7 @@ module ActiveImpact
     require_relative "verification/rspec_execution_evidence"
 
     def initialize(changes, plan, quality: nil, prepare: nil, coverage: false, impact: false, fingerprint_policy: nil,
-      size_outcome: {status: "passed"}, recommendation: {action: "unknown", reason_codes: []}, receipt: nil)
+      size_outcome: {status: "passed"}, recommendation: {action: "unknown", reason_codes: []}, receipt: nil, scope: nil)
       @changes = changes
       @plan = plan
       @quality = quality
@@ -20,6 +21,7 @@ module ActiveImpact
       @size_outcome = size_outcome
       @recommendation = recommendation
       @receipt = receipt
+      @scope = scope
       @fingerprint = WorktreeFingerprint.new(changes, targets: plan.targets,
         options: {coverage: coverage, impact: impact}, policy: fingerprint_policy,
         hooks: {quality: quality, prepare: prepare})
@@ -49,7 +51,10 @@ module ActiveImpact
         puts "No spec targets found. RSpec skipped."
         return
       end
-      if @prepare && targets.any? { |path| path.start_with?("spec/system/") }
+      if @prepare && targets.any? do |path|
+        local = @plan.respond_to?(:layout) ? @plan.layout.local_path(path) : path
+        local.start_with?("spec/system/")
+      end
         return unless run_step(:preparation, @prepare, env: env.merge("RAILS_ENV" => "test"))
       end
       run_rspec(targets)
@@ -57,12 +62,16 @@ module ActiveImpact
 
     def run_rspec(targets)
       root = File.realpath(@changes.root)
-      invalid = targets.reject { |path| safe_target?(root, path) }
+      invalid = targets.reject do |path|
+        eligible = @plan.respond_to?(:inventory) ? @plan.inventory.eligible?(path) : path.start_with?("spec/") && path.end_with?("_spec.rb")
+        eligible && File.expand_path(path, root) == File.join(root, path) && ProjectFiles.file?(root, path)
+      end
       raise ArgumentError, "RSpec targets no longer point to regular project spec files: #{invalid.join(", ")}" if invalid.any?
       raise ArgumentError, "ActiveImpact bounds this RSpec invocation to #{Verification::RSpecExecutionEvidence.max_targets} selected specs or #{Verification::RSpecExecutionEvidence.max_argument_bytes} path bytes; reduce scope or use full-suite trusted host evidence." if Verification::RSpecExecutionEvidence.limit_reason(targets)
       capture = Verification::RSpecExecutionEvidence.new(root: root, targets: targets) if @receipt
       environment = coverage_environment(root, targets).merge(capture&.environment || {})
-      run_step(:rspec, "bundle", "exec", "rspec", *capture&.arguments, *targets, env: environment)
+      files = targets.map { |path| path.start_with?("-") ? "./#{path}" : path }
+      run_step(:rspec, "bundle", "exec", "rspec", *capture&.arguments, *files, env: environment)
     ensure
       @execution_proof = capture.read if capture
     end
@@ -142,24 +151,12 @@ module ActiveImpact
       warn "Could not record ActiveImpact verification freshness state."
     end
 
-    def safe_target?(root, path)
-      path.start_with?("spec/") && path.end_with?("_spec.rb") &&
-        File.expand_path(path, root) == File.join(root, path) &&
-        ProjectFiles.file?(root, path)
-    end
-
     def coverage_environment(root, targets)
       return {} unless @coverage
-      env = {"COVERAGE" => "1", "COVERAGE_SNIPPETS" => "1"}
-      categories = targets.map { |path| path.split("/")[1] }.uniq
-      category = categories.first
-      scope = if categories.one? && %w[models components interactions services].include?(category)
-        "app/#{category}"
-      elsif File.directory?(File.join(root, "app"))
-        "app"
-      end
-      env["COVERAGE_ONLY"] = File.join(root, scope, "**/*") if scope
-      env
+      require_relative "verification/scope"
+      layout = @plan.respond_to?(:layout) ? @plan.layout : ProjectLayout.new(root)
+      scope = @scope || Verification::Scope.new(root: root, paths: @changes.paths, layout: layout, targets: targets)
+      scope.coverage_environment(root, targets, enabled: true)
     end
 
     def execute(program, *args, env: {})

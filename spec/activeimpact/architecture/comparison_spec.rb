@@ -45,3 +45,16 @@ RSpec.describe ActiveImpact::Architecture::Comparison do
     (key_type == :symbol) ? name : name.to_s
   end
 end
+
+RSpec.describe ActiveImpact::Architecture::ComparisonMetrics do
+  it "labels a decision delta as matched only when path and method identity agree" do
+    comparison = described_class.allocate
+    matched = {metrics: {max_decisions: {before: 2, after: 3, delta: 1}},
+               baseline_max_method: {path: "lib/order.rb", line: 4, name: "Order#submit"},
+               current_max_method: {path: "lib/order.rb", line: 4, name: "Order#submit"}}
+    different = matched.merge(current_max_method: {path: "lib/order.rb", line: 8, name: "Order#retry"})
+
+    expect(comparison.send(:decision_signal, matched)).to eq("matched method lib/order.rb:4 (Order#submit) decisions changed from 2 to 3 (+1)")
+    expect(comparison.send(:decision_signal, different)).to include("maximum method decisions changed", "Order#submit", "Order#retry")
+  end
+end

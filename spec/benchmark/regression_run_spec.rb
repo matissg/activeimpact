@@ -23,3 +23,29 @@ RSpec.describe ActiveImpactRegression::Run do
       .to output(/#{gate_status}/).to_stdout
   end
 end
+
+RSpec.describe ActiveImpactRegression::ScenarioRunner do
+  it "rejects a full comparison that omits a component spec from its run list" do
+    path = File.expand_path("../../benchmark/fixtures/suite_manifests.json", __dir__)
+    manifest = JSON.parse(File.read(path)).fetch("components")
+    manifest["spec_paths"].delete("components/orders/spec/services/total_spec.rb")
+    manifests = {"components" => manifest}
+    scenario = {
+      "name" => "component-manifest-omission",
+      "fixture" => "components",
+      "suite_manifest" => "components",
+      "root" => ".",
+      "writes" => {},
+      "deletes" => [],
+      "expected_failures" => [],
+      "relevant_specs" => [],
+      "expected_action" => "manual_review"
+    }
+
+    Dir.mktmpdir("activeimpact-o6-") do |workspace|
+      runner = described_class.new(repository_root: File.expand_path("../../", __dir__),
+        workspace: workspace, suite_manifests: manifests)
+      expect { runner.run(scenario) }.to raise_error(RuntimeError, /RSpec example inventory mismatch/)
+    end
+  end
+end

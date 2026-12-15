@@ -20,7 +20,7 @@ unmapped = unmapped_summary["total"] if unmapped_summary.is_a?(Hash)
 unsupported = unsupported_summary["total"] if unsupported_summary.is_a?(Hash)
 recommendation = report["recommendation"]
 actions = %w[selected_targets full_suite manual_review]
-reasons = %w[shared_setup near_full no_targets]
+reasons = %w[shared_setup near_full no_targets layout_incomplete unmapped_sources unsupported_executable analysis_incomplete]
 
 abort "ActiveImpact impact summary has invalid counts" unless counts.all? { |count| count.is_a?(Integer) && count >= 0 } &&
   [changed_count, unmapped, unsupported].all? { |count| count.is_a?(Integer) && count >= 0 }

@@ -1,0 +1,14 @@
+{
+  "components": {
+    "spec_paths": [
+      "spec/models/price_spec.rb",
+      "components/orders/spec/services/total_spec.rb",
+      "components/catalog/spec/services/shipping_quote_spec.rb"
+    ],
+    "examples": [
+      {"path": "spec/models/price_spec.rb", "description": "Price is positive"},
+      {"path": "components/orders/spec/services/total_spec.rb", "description": "Total totals two items"},
+      {"path": "components/catalog/spec/services/shipping_quote_spec.rb", "description": "ShippingQuote returns a quote"}
+    ]
+  }
+}

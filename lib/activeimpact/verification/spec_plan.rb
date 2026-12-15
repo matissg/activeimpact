@@ -1,16 +1,19 @@
 # frozen_string_literal: true
 
 require_relative "spec_inventory"
+require_relative "recommendation"
 
 module ActiveImpact
   class Verification::SpecPlan
     SCHEMA_VERSION = 1
     private_constant :SCHEMA_VERSION
     attr_reader :targets, :unmapped, :mappings, :direct_targets, :additional_targets,
-      :fallback_causes, :unsupported, :exclusions, :eligible_spec_count, :caller_overlap_count
+      :fallback_causes, :unsupported, :unassessed_paths, :exclusions, :eligible_spec_count,
+      :caller_overlap_count, :layout, :inventory
 
-    def initialize(root:, paths:, affected: [], predecessors: {})
-      @inventory = Verification::SpecInventory.new(root)
+    def initialize(root:, paths:, affected: [], predecessors: {}, layout: nil)
+      @layout = layout || ProjectLayout.new(root)
+      @inventory = Verification::SpecInventory.new(root, layout: @layout)
       @paths = paths.uniq.sort
       @predecessors = predecessors
       initialize_selection_state
@@ -41,6 +44,7 @@ module ActiveImpact
       mapped = @mappings.select { |_, targets| targets.any? }.keys.to_set
       @predecessors.to_a.reverse_each { |path, edge| mapped << edge[:target] if mapped.include?(path) }
       @unmapped = unmapped - mapped.to_a
+      @unassessed_paths = @unsupported.select { |path| layout.unsupported_executable?(path) }
       @caller_overlap_count = @selection_facts[:caller_overlap].size
     end
 
@@ -50,9 +54,7 @@ module ActiveImpact
       eligible_spec_count >= 20 && selected_share >= 0.8
     end
 
-    def selected_share
-      eligible_spec_count.zero? ? 0.0 : (targets.size.to_f / eligible_spec_count)
-    end
+    def selected_share = eligible_spec_count.zero? ? 0.0 : (targets.size.to_f / eligible_spec_count)
 
     def direct_breakdown
       changed = @selection_facts[:changed].size
@@ -68,19 +70,8 @@ module ActiveImpact
       overlapping.size
     end
 
-    def recommendation(scope)
-      reasons = []
-      reasons << "shared_setup" if scope[:recommend_full_suite]
-      reasons << "near_full" if near_full?
-      reasons << "no_targets" if targets.empty?
-      action = if scope[:recommend_full_suite] || near_full?
-        "full_suite"
-      elsif targets.empty?
-        "manual_review"
-      else
-        "selected_targets"
-      end
-      {action: action, reason_codes: reasons}
+    def recommendation(scope, analysis_complete: true)
+      Verification::Recommendation.build(self, scope, analysis_complete: analysis_complete)
     end
 
     def counts
@@ -102,6 +93,7 @@ module ActiveImpact
       {schema_version: SCHEMA_VERSION, targets: targets, unmapped: unmapped, mappings: mappings,
        direct_targets: direct_targets.to_a.sort, additional_targets: additional_targets,
        fallback_causes: fallback_causes, unsupported: unsupported, exclusions: exclusions,
+       unassessed_paths: unassessed_paths,
        selection_evidence: selection_evidence.keys.sort.to_h do |target|
          [target, selection_evidence[target].sort_by { |item| [item[:origin], item[:source], item[:match]] }]
        end}.merge(counts)

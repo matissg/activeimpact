@@ -62,13 +62,15 @@ module ActiveImpact
         require_relative "../policy"
         require_relative "../review"
         policy = Policy.new(changes, path: options[:policy], trusted: options[:trusted_policy])
+        changes.layout(configured_roots: policy.configured_roots)
         limits = policy.effective_limits(options[:limits], trusted: options[:trusted_policy])
+        previous_limits = policy.previous_effective_limits(options[:limits], trusted: options[:trusted_policy])
         fingerprint = Verification::WorktreeFingerprint.new(changes, targets: [], options: {command: "review"},
           policy: {path: policy.path, present: policy.source_present, source_digest: policy.source_digest,
                    source: policy_source(options), limits: limits, uncertain_references: policy.uncertain_references})
         starting_observation = fingerprint.capture
         ::ActiveImpact::Review.new(changes, policy: policy, limits: limits, policy_source: policy_source(options),
-          fingerprint: fingerprint, starting_observation: starting_observation).to_h
+          fingerprint: fingerprint, starting_observation: starting_observation, previous_limits: previous_limits).to_h
       end
 
       def policy_source(options)

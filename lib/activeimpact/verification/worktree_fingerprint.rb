@@ -23,15 +23,14 @@ module ActiveImpact
       scope = changes.state_scope
       @project_id = Digest::SHA256.hexdigest(scope[:project])
       @worktree_id = Digest::SHA256.hexdigest("#{scope[:worktree]}\0#{changes.root}")
-      @scope_complete = true
     rescue ArgumentError, NoMethodError, SystemCallError
-      @scope_complete = false
+      @project_id = nil
     end
 
     def capture
       @head = @changes.current_head if @changes.respond_to?(:current_head)
-      return incomplete_observation unless @scope_complete
-      records = input_records(@changes.input_paths)
+      return incomplete_observation unless @project_id
+      records = input_records(@changes.layout_inputs)
       hooks, missing_hooks = hook_digests
       unknown = unknown_count(records, missing_hooks)
       build_observation(records, hooks, unknown)
@@ -69,7 +68,7 @@ module ActiveImpact
       tracked_paths = (baseline + tracked).to_set
       untracked_paths = untracked.to_set
       paths = (tracked_paths | untracked_paths | @extra_paths.to_set).select do |path|
-        ProjectFiles.verification_input?(path) || @extra_paths.include?(path)
+        ProjectFiles.verification_input?(path, layout: @changes.layout) || @extra_paths.include?(path)
       end
       paths.sort_by(&:b).map do |path|
         input_record(path, tracked_paths.include?(path))
@@ -165,7 +164,7 @@ module ActiveImpact
 
     def digest_context(hooks)
       context = {schema_version: SCHEMA_VERSION, base: @changes.base, head: @head, analyzer_version: VERSION,
-                 targets: @targets, options: @options, policy: @policy, hooks: hooks}
+                 targets: @targets, options: @options, policy: @policy, hooks: hooks, layout: [@changes.layout.roots, @changes.layout.omissions]}
       Digest::SHA256.hexdigest(JSON.generate(context))
     end
 

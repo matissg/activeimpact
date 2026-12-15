@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../verification"
+require_relative "../project_layout"
 
 module ActiveImpact
   class Verification::SpecInventory
@@ -9,19 +10,25 @@ module ActiveImpact
 
     attr_reader :specs
 
-    def initialize(root)
+    def initialize(root, layout: nil)
       @root = File.realpath(root)
-      @paths = ProjectFiles.glob(@root, "spec", "**/*_spec.rb", exclude: EXCLUDED)
+      @layout = layout || ProjectLayout.new(@root)
+      @paths = @layout.roots.flat_map { |project| spec_paths(project) }.uniq.sort
       @specs = @paths.to_set
       @by_directory = group_by_directory
     end
 
     def source_path?(path)
-      !spec_stems(path).empty?
+      @layout.source?(path) || !spec_stems(path).empty?
+    end
+
+    def eligible?(path)
+      specs.include?(path) && @layout.spec?(path) && ProjectFiles.file?(@root, path)
     end
 
     def exclusion(path)
-      return "support, factory and fixture files are excluded" if path.start_with?(*EXCLUDED)
+      local = @layout.local_path(path)
+      return "support, factory and fixture files are excluded" if local.start_with?(*EXCLUDED)
       return "symlinked path is excluded" if ProjectFiles.symlink?(@root, path)
       return "spec file is not present in the current checkout" if spec_path?(path) && !@specs.include?(path)
       file = File.join(@root, path)
@@ -40,19 +47,33 @@ module ActiveImpact
     private
 
     def spec_path?(path)
-      path.start_with?("spec/") && path.end_with?("_spec.rb")
+      @layout.spec?(path)
+    end
+
+    def spec_paths(project)
+      prefix = (project == ".") ? "spec" : "#{project}/spec"
+      excluded = EXCLUDED.map { |path| "#{prefix}/#{path.delete_prefix("spec/")}" }
+      ProjectFiles.glob(@root, prefix, "**/*_spec.rb", exclude: excluded)
     end
 
     def group_by_directory
       groups = Hash.new { |hash, dir| hash[dir] = [] }
       @paths.each do |spec|
-        dir = File.dirname(spec)
-        until dir == "spec"
-          groups[dir] << spec
+        owner = @layout.owner(spec)
+        local = @layout.local_path(spec)
+        raise ArgumentError, "Spec inventory contains a path outside the owner spec root" unless valid_local_spec_path?(local)
+        dir = File.dirname(local)
+        while dir.start_with?("spec/")
+          groups[(owner == ".") ? dir : "#{owner}/#{dir}"] << spec
           dir = File.dirname(dir)
         end
       end
       groups
+    end
+
+    def valid_local_spec_path?(path)
+      path.is_a?(String) && path.start_with?("spec/") && path.end_with?("_spec.rb") &&
+        path.split("/").none? { |part| part.empty? || %w[. ..].include?(part) }
     end
 
     def fallback_specs(stems, path)
@@ -68,7 +89,13 @@ module ActiveImpact
     end
 
     def spec_stems(path)
-      case path
+      owner = @layout.owner(path)
+      local = @layout.local_path(path)
+      local_spec_stems(local).map { |stem| (owner == ".") ? stem : "#{owner}/#{stem}" }
+    end
+
+    def local_spec_stems(local)
+      case local
       when %r{\Aapp/controllers/(.+)_controller\.rb\z}
         ["spec/requests/#{$1}", "spec/requests/#{$1}_controller", "spec/controllers/#{$1}_controller"]
       when %r{\Aapp/views/(.+)\.[^/]+\z}

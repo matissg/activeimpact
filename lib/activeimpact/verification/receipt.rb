@@ -8,7 +8,7 @@ require_relative "rspec_execution_evidence"
 module ActiveImpact
   class Verification
     class Receipt
-      SCHEMA_VERSION = 2
+      SCHEMA_VERSION = 4
       private_constant :SCHEMA_VERSION
       attr_reader :path
 

@@ -5,8 +5,8 @@ require_relative "source_group"
 module ActiveImpact
   module Architecture
     class ReviewLeads
-      def initialize(files, relationships, callers)
-        @files, @relationships, @callers = files, relationships, callers
+      def initialize(files, relationships, callers, layout: nil)
+        @files, @relationships, @callers, @layout = files, relationships, callers, layout
       end
 
       def to_a
@@ -24,7 +24,7 @@ module ActiveImpact
       end
 
       def method_decisions
-        methods = @files.reject { |file| SourceGroup.test?(file[:path]) }.flat_map do |file|
+        methods = @files.reject { |file| SourceGroup.test?(file[:path], layout: @layout) }.flat_map do |file|
           file[:methods].map { |method| method.merge(path: file[:path]) }
         end
         row = methods.min_by { |item| [-item[:decisions], -item[:lines], item[:path], item[:name]] }

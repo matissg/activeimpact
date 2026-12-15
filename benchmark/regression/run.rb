@@ -14,11 +14,13 @@ module ActiveImpactRegression
     def initialize(repository_root: File.expand_path("../..", __dir__))
       @repository_root = repository_root
       @cases = JSON.parse(File.read(File.join(__dir__, "../fixtures/cases.json")))
+      @suite_manifests = JSON.parse(File.read(File.join(__dir__, "../fixtures/suite_manifests.json")))
     end
 
     def call
       Dir.mktmpdir("activeimpact-o4.1-") do |workspace|
-        runner = ScenarioRunner.new(repository_root: @repository_root, workspace: workspace)
+        runner = ScenarioRunner.new(repository_root: @repository_root, workspace: workspace,
+          suite_manifests: @suite_manifests)
         results = run_cases(runner)
         report = Report.new(results, SEED).to_h
         puts JSON.pretty_generate(report)

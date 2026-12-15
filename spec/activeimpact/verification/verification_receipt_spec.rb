@@ -46,19 +46,19 @@ RSpec.describe "verify receipts" do
         "quality", "prepared", "rspec", "exec", "rspec", "--require", reporter,
         "spec/models/item_spec.rb", "spec/system/cart_spec.rb"
       ])
-      expect(evidence).to include("schema_version" => 2, "result" => "passed")
+      expect(evidence).to include("schema_version" => 4, "result" => "passed")
       expect(evidence.dig("identity", "status")).to eq("current")
       expect(evidence.dig("identity", "complete")).to be(true)
       expect(evidence.dig("targets", "count")).to eq(2)
       expect(evidence.dig("targets", "sha256")).to match(/\A[0-9a-f]{64}\z/)
-      expect(evidence.dig("scope", "recommendation", "action")).to eq("selected_targets")
+      expect(evidence.dig("scope", "recommendation", "action")).to eq("manual_review")
       expect(evidence.dig("hooks", "quality")).to include("status" => "passed", "exit_status" => 0)
       expect(evidence.dig("hooks", "preparation")).to include("status" => "passed", "exit_status" => 0)
       expect(evidence.dig("rspec")).to include("status" => "passed", "exit_status" => 0)
       expect(evidence.dig("rspec", "execution")).to include("status" => "unavailable", "reason" => "missing")
       expect(File.read(File.join(directory, "receipt.json"))).not_to include(@root, "SECRET_TOKEN", "never-record-this")
       expect(output).to include("Ruby size check passed against")
-      expect(output).to include("Recommendation: Review this static plan; verification continues below.")
+      expect(output).to include("Recommendation: Review the listed inventory gaps and unsupported executable paths before relying on selected specs.")
     end
   end
 

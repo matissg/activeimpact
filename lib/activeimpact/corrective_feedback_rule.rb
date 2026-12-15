@@ -5,11 +5,15 @@ module ActiveImpact
     MAX_ACTIONS = 3
     MAX_BYTES = 4096
     MAX_PATH_BYTES = 240
+    EVIDENCE_BASES = %w[measured_definition_delta measured_definition_size static_duplicate_comparison
+      unresolved_static_reference static_analysis_warning convention_match_missing
+      inventory_gap rule_or_scope_assessment].freeze
+    CONFIDENCES = %w[high medium low].freeze
     SEVERITIES = %i[error advisory info].freeze
     SEVERITY_CODES = SEVERITIES.to_h { |severity| [severity.to_s, severity] }.freeze
     DECISIONS = {error: :block, advisory: :review, info: :information}.freeze
     ACTIONS = {
-      size_growth: "Reduce the changed definition to its configured limit before continuing.",
+      size_growth: "Remove the added lines or reduce this definition to its allowed size.",
       existing_size_debt: "Keep the existing definition from growing while reducing it when practical.",
       duplicate_method_body: "Review the similar method bodies for genuinely shared behavior.",
       dynamic_reference: "Manually check callers that static analysis cannot resolve.",

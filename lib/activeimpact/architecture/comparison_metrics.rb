@@ -150,6 +150,10 @@ module ActiveImpact
       def decision_signal(row)
         change = row[:metrics][:max_decisions]
         return unless change[:delta]&.nonzero?
+        before, after = row.values_at(:baseline_max_method, :current_max_method)
+        if before && after && before.values_at(:path, :name) == after.values_at(:path, :name)
+          return "matched method #{method_location(after)} decisions changed from #{change[:before]} to #{change[:after]} (#{"+" if change[:delta].positive?}#{change[:delta]})"
+        end
         "maximum method decisions changed by #{change[:delta]} from #{method_location(row[:baseline_max_method])} to #{method_location(row[:current_max_method])}"
       end
 

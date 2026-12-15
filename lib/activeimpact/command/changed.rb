@@ -10,56 +10,71 @@ module ActiveImpact
         options = parse(command, args)
         require_relative "../changes"
         changes = Changes.new(base: options[:base])
+        layout = configure_layout(changes, options)
         size = check_size(command, changes, options)
         return if command == "check-size"
         raise ArgumentError, size[:error] if size&.dig(:status) == "failed" && !%w[verify evidence].include?(command)
         load_plan_support(options)
-        impact = options[:impact] ? ::ActiveImpact::Audit.impact(changes) : {}
-        plan = build_plan(changes, impact)
-        scope = verification_scope(changes)
-        return run_evidence(changes, plan, options, size, scope) if command == "evidence"
+        impact = options[:impact] ? ::ActiveImpact::Audit.impact(changes, layout: layout) : {}
+        plan = build_plan(changes, impact, layout)
+        scope = verification_scope(changes, layout, plan)
+        return run_evidence(changes, plan, options, size, scope, impact) if command == "evidence"
         print_plan(command, changes, plan, options, impact, scope) unless size&.dig(:status) == "failed"
-        run_verification(changes, plan, options, size, scope) if command == "verify"
+        run_verification(changes, plan, options, size, scope, impact) if command == "verify"
       end
 
       private
 
-      def build_plan(changes, impact)
+      def configure_layout(changes, options)
+        require_relative "../policy"
+        options[:policy_model] = Policy.new(changes, path: options[:policy], trusted: options[:trusted_policy])
+        changes.layout(configured_roots: options[:policy_model].configured_roots)
+      end
+
+      def build_plan(changes, impact, layout)
         Verification::SpecPlan.new(root: changes.root, paths: changes.paths,
-          affected: impact.fetch(:affected, []), predecessors: impact.fetch(:predecessors, {}))
+          affected: impact.fetch(:affected, []), predecessors: impact.fetch(:predecessors, {}), layout: layout)
       end
 
-      def verification_scope(changes)
+      def verification_scope(changes, layout, plan)
         Verification::Scope.new(root: changes.root, paths: changes.paths,
-          previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options)
+          previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options,
+          layout: layout, targets: plan.targets)
       end
 
-      def run_verification(changes, plan, options, size, scope)
+      def run_verification(changes, plan, options, size, scope, impact)
         Verification.new(changes, plan, **options[:hooks], impact: options[:impact],
           fingerprint_policy: size.except(:error), size_outcome: size,
-          recommendation: plan.recommendation(scope.to_h),
-          receipt: options[:receipt] && Verification::Receipt.new(options[:receipt], root: changes.root)).run
+          recommendation: plan.recommendation(scope.to_h, analysis_complete: analysis_complete?(impact)),
+          receipt: options[:receipt] && Verification::Receipt.new(options[:receipt], root: changes.root),
+          scope: scope).run
       end
 
-      def run_evidence(changes, plan, options, size, scope)
+      def run_evidence(changes, plan, options, size, scope, impact)
         require_relative "../verification/evidence"
         require_relative "../presentation/evidence"
         assessment = Verification::Evidence.new(changes: changes, plan: plan, scope: scope,
           size: size.except(:error), fingerprint_policy: size.except(:error), impact: options[:impact],
           receipt_path: options[:receipt], hooks: options[:hooks].except(:coverage),
-          coverage: options[:hooks].fetch(:coverage, false))
+          coverage: options[:hooks].fetch(:coverage, false),
+          ci_report_path: options[:ci_report],
+          recommendation: plan.recommendation(scope.to_h, analysis_complete: analysis_complete?(impact)))
         report = assessment.to_h
         puts Presentation::Evidence.new(report).render(json: options[:json])
         assessment.exit_status(report)
       end
 
+      def analysis_complete?(impact)
+        !impact.key?(:affected) || impact[:complete]
+      end
+
       def check_size(command, changes, options)
         return unless %w[check-size verify evidence].include?(command)
-        require_relative "../policy"
         require_relative "../size_check"
-        policy = Policy.new(changes, path: options[:policy], trusted: options[:trusted_policy])
+        policy = options.fetch(:policy_model)
         limits = policy.effective_limits(options[:limits], trusted: options[:trusted_policy])
-        violations = SizeCheck.new(changes, **limits).violations
+        previous_limits = policy.previous_effective_limits(options[:limits], trusted: options[:trusted_policy])
+        violations = SizeCheck.new(changes, **limits, previous_limits: previous_limits).violations
         result = size_result(policy, options, limits)
         return passing_size(command, changes, result) if violations.empty?
         failing_size(command, options, violations, result)
@@ -105,6 +120,11 @@ module ActiveImpact
           ReviewOptions.add_size_limits(opts, options) if %w[check-size verify evidence].include?(command)
           hook_options(opts, options[:hooks], command) if %w[verify evidence].include?(command)
           receipt_option(opts, command, options)
+          if command == "evidence"
+            opts.on("--ci-report PATH", "Read a bounded offline CI evidence manifest") do |path|
+              options[:ci_report] = path
+            end
+          end
           opts.on("--impact", "Include callers and their specs") { options[:impact] = true } if %w[verify evidence].include?(command)
           opts.on("--explain", "Explain selection reasons and one caller path") { options[:explain] = true } if %w[impact verify].include?(command)
           output_options(opts, options, command) if %w[plan impact verify evidence].include?(command)

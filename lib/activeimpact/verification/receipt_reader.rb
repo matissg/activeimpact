@@ -7,7 +7,10 @@ require_relative "rspec_execution_evidence"
 module ActiveImpact
   class Verification::ReceiptReader
     MAX_BYTES = Verification::RSpecExecutionEvidence.max_bytes + 65_536
-    SUPPORTED_SCHEMA_VERSIONS = [1, 2].freeze
+    SUPPORTED_SCHEMA_VERSIONS = [1, 2, 3, 4].freeze
+    LEGACY_REASON_CODES = %w[shared_setup near_full no_targets].freeze
+    INVENTORY_REASON_CODES = (LEGACY_REASON_CODES + %w[layout_incomplete unmapped_sources unsupported_executable]).freeze
+    REASON_CODES = (INVENTORY_REASON_CODES + %w[analysis_incomplete]).freeze
     ROOT_FIELDS = %w[command hooks identity result rspec schema_version scope size targets].freeze
     IDENTITY_FIELDS = %w[analyzer_version base complete content_digest context_digest deleted_count finish_complete
       head inputs_digest observed_identity_digest project_id start_complete start_identity_digest status unknown_count
@@ -20,7 +23,8 @@ module ActiveImpact
         super
       end
     end
-    private_constant :MAX_BYTES, :SUPPORTED_SCHEMA_VERSIONS, :ROOT_FIELDS, :IDENTITY_FIELDS,
+    private_constant :MAX_BYTES, :SUPPORTED_SCHEMA_VERSIONS, :LEGACY_REASON_CODES, :INVENTORY_REASON_CODES,
+      :REASON_CODES, :ROOT_FIELDS, :IDENTITY_FIELDS,
       :EXECUTION_FIELDS, :UniqueHash
 
     def self.read(path)
@@ -64,7 +68,7 @@ module ActiveImpact
         SUPPORTED_SCHEMA_VERSIONS.include?(payload["schema_version"]) && payload["command"] == "verify" &&
         %w[passed failed interrupted stale unknown skipped].include?(payload["result"]) &&
         valid_identity?(payload["identity"]) && valid_targets?(payload["targets"]) &&
-        valid_scope?(payload["scope"]) && valid_size?(payload["size"]) && valid_steps?(payload)
+        valid_scope?(payload["scope"], payload["schema_version"]) && valid_size?(payload["size"]) && valid_steps?(payload)
     end
 
     def valid_identity?(identity)
@@ -80,12 +84,18 @@ module ActiveImpact
       exact_fields?(targets, %w[count sha256]) && nonnegative?(targets["count"]) && digest?(targets["sha256"])
     end
 
-    def valid_scope?(scope)
+    def valid_scope?(scope, version)
       exact_fields?(scope, ["recommendation"]) &&
         exact_fields?(scope["recommendation"], %w[action reason_codes]) &&
         %w[full_suite selected_targets manual_review].include?(scope.dig("recommendation", "action")) &&
         scope.dig("recommendation", "reason_codes").is_a?(Array) &&
-        (scope.dig("recommendation", "reason_codes") - %w[shared_setup near_full no_targets]).empty?
+        (scope.dig("recommendation", "reason_codes") - reason_codes_for(version)).empty?
+    end
+
+    def reason_codes_for(version)
+      return LEGACY_REASON_CODES if version < 3
+      return INVENTORY_REASON_CODES if version == 3
+      REASON_CODES
     end
 
     def valid_size?(size)

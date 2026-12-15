@@ -98,7 +98,7 @@ module ActiveImpact
       def controller(node, name)
         return warn_dynamic(node) if !name || name.empty?
         path = qualified(name)
-        add(node, :route, "app/controllers/#{path}_controller.rb") if path
+        add(node, :route, "#{@prefix}app/controllers/#{path}_controller.rb") if path
       end
     end
   end

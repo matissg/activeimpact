@@ -94,7 +94,7 @@ RSpec.describe "Plan and impact presentation" do
     commit
     write("README.md", "changed\n")
     plan = output("plan")
-    expect(plan).to include("No spec target is selected.", "Review unmapped and unsupported paths before deciding what to run.")
+    expect(plan).to include("No spec target is selected.", "Review the listed inventory gaps and unsupported executable paths before relying on selected specs.")
   end
 
   it "labels verification output as executable instead of claiming no tests ran" do

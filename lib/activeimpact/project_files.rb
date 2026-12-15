@@ -3,12 +3,14 @@
 module ActiveImpact
   module ProjectFiles
     INPUT_DIRECTORIES = %w[app lib config db spec test bin exe].freeze
+    IGNORED_DIRECTORIES = %w[vendor tmp log coverage cache node_modules dist build .bundle fixtures].freeze
     OPTIONAL_INPUTS = %w[.activeimpact.yml .rspec-local].freeze
     ROOT_INPUTS = %w[.rspec .rspec-local .activeimpact.yml .ruby-version .tool-versions .gitignore .standard.yml .rubocop.yml
       .simplecov Gemfile Gemfile.lock Rakefile package.json .bundle/config].freeze
     LOCKFILES = %w[package-lock.json yarn.lock pnpm-lock.yaml bun.lockb Cargo.lock].freeze
 
-    def self.verification_input?(path)
+    def self.verification_input?(path, layout: nil)
+      return layout.verification_input?(path) if layout
       return true if path.start_with?(*INPUT_DIRECTORIES.map { |directory| "#{directory}/" })
       return true if ROOT_INPUTS.include?(path) || %w[.gitignore package.json].include?(File.basename(path))
       LOCKFILES.include?(File.basename(path)) || File.basename(path).end_with?(".lock", ".gemspec")
@@ -35,7 +37,8 @@ module ActiveImpact
           next if name.start_with?(".")
           path = parent.empty? ? name : File.join(parent, name)
           stat = File.lstat(File.join(root, path))
-          pending << path if stat.directory? && !exclude.include?("#{path}/")
+          pending << path if stat.directory? && !exclude.include?("#{path}/") &&
+            !IGNORED_DIRECTORIES.include?(name)
           files << path if stat.file? && File.fnmatch?(pattern, path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
         end
       end
