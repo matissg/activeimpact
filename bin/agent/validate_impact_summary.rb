@@ -9,6 +9,15 @@ def valid_rows?(rows)
     rows["examples"].size == [total, 5].min && total == rows["examples"].size + omitted
 end
 
+def text_rows?(rows)
+  valid_rows?(rows) && rows["examples"].all? { |value| value.is_a?(String) && !value.empty? }
+end
+
+def no_warnings?(scope)
+  scope.is_a?(Hash) && scope["other_count"].eql?(0) &&
+    scope.values_at("global", "relevant").all? { |rows| valid_rows?(rows) && rows["total"].zero? }
+end
+
 begin
   report = JSON.parse($stdin.read)
 rescue JSON::ParserError
@@ -42,17 +51,20 @@ codes = recommendation["reason_codes"]
 unassessed = report.fetch("unassessed_paths", {"total" => 0})
 gap = unassessed["total"] if unassessed.is_a?(Hash)
 if report["complete"]
-  abort "Contradictory impact summary" unless gap == 0 && report.fetch("index_complete", true) == true &&
+  abort "Contradictory impact summary" unless gap.eql?(0) && report.fetch("index_complete", true) == true &&
     (codes & %w[analysis_incomplete layout_incomplete unsupported_executable]).empty?
 else
   scope = report["verification_scope"]
   rows = report.values_at("layout_omissions", "unmapped", "unassessed_paths", "unsupported")
   abort "ActiveImpact impact analysis is incomplete" unless report["index_complete"] == true &&
-    rows.all? { |row| valid_rows?(row) } && unassessed["examples"].all? { |path| path.is_a?(String) && !path.empty? } &&
+    rows.all? { |row| text_rows?(row) } && no_warnings?(report["warning_scope"]) &&
     gap.is_a?(Integer) && gap.between?(1, unsupported) && counts[4].zero? && unmapped.zero? &&
     report["layout_omissions"]["total"].zero? && scope.is_a?(Hash) &&
-    valid_rows?(scope["limitations"]) && scope["limitations"]["total"] == 1 &&
+    valid_rows?(scope["changes"]) && text_rows?(scope["limitations"]) && scope["limitations"]["total"] == 1 &&
     [true, false].include?(scope["recommend_full_suite"]) && [true, false].include?(report["near_full"])
+  if unsupported_summary["omitted"].zero? && (unassessed["examples"] - unsupported_summary["examples"]).any?
+    abort "Unassessed paths conflict with unsupported inputs"
+  end
   expected = %w[unsupported_executable analysis_incomplete]
   expected << "no_targets" if counts[2].zero?
   expected << "near_full" if report["near_full"]

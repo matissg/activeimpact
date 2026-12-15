@@ -13,7 +13,6 @@ module ActiveImpact
       @changes, @plan, @scope, @size = changes, plan, scope, size
       @receipt_path, @host_adapter = receipt_path, trusted_host_adapter
       @ci_report_path = ci_report_path
-      @fingerprint_policy = fingerprint_policy
       @recommendation = recommendation || plan.recommendation(scope.to_h)
       @fingerprint = Verification::WorktreeFingerprint.new(changes, targets: plan.targets,
         options: {coverage: coverage, impact: impact}, policy: fingerprint_policy, hooks: hooks)

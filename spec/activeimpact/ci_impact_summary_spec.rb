@@ -91,6 +91,11 @@ RSpec.describe "CI impact summary validation" do
         {"complete" => true}, {"index_complete" => false}, {"warning_count" => 1},
         {"layout_omissions" => {"total" => 1}}, {"unmapped" => {"total" => 1}},
         {"unassessed_paths" => nil}, {"unsupported" => {"total" => 0}},
+        {"unassessed_paths" => report["unassessed_paths"].merge("examples" => ["missing.rb"])},
+        {"warning_scope" => report["warning_scope"].merge("other_count" => 1)},
+        {"verification_scope" => report["verification_scope"].merge("limitations" => {
+          "total" => 1, "omitted" => 0, "examples" => [nil]
+        })},
         {"recommendation" => report["recommendation"].merge("action" => "selected_targets")},
         {"recommendation" => report["recommendation"].merge("reason_codes" => ["run-shell"])},
         {"recommendation" => report["recommendation"].merge("reason_codes" => ["analysis_incomplete"])}
