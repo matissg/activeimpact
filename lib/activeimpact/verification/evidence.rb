@@ -40,12 +40,7 @@ module ActiveImpact
     def ci_report_assessment
       return {status: "absent", reported: false, matched: false, authenticated: false} unless @ci_report_path
       require_relative "ci_report"
-      request = {base: @changes.base, head: @observation.head, tested_commit: @observation.head,
-                 inputs_digest: @observation.inputs_digest, content_digest: @observation.content_digest,
-                 analyzer_version: VERSION, repository_digest: @changes.repository_digest,
-                 policy_digest: Digest::SHA256.hexdigest(JSON.generate(@size.slice(:path, :source_digest, :limits))),
-                 eligible_spec_count: @plan.eligible_spec_count}
-      Verification::CiReport.new(path: @ci_report_path, request: request).to_h
+      Verification::CiReport.new(path: @ci_report_path, request: ci_provenance).to_h
     end
 
     def receipt_assessment

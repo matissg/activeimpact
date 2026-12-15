@@ -63,22 +63,26 @@ module ActiveImpactCiReportProducer
   end
 
   def self.coverage_summary(path, output_dir)
-    return unless safe_coverage_path?(path) && ENV["ACTIVEIMPACT_SIMPLECOV_VERSION"] == "0.22.0"
-    source = safe_read(path)
-    return unless source
-    ActiveImpact::Verification::CiReportCoverage.read(source)
+    return unless ENV["ACTIVEIMPACT_SIMPLECOV_VERSION"] == "0.22.0"
+    raise ArgumentError unless safe_coverage_path?(path)
+    files = ActiveImpact::Verification::CiReportCoverage.line_counts(safe_read(path) || raise(ArgumentError))
+    sanitized = files.to_h { |file, lines| [Digest::SHA256.hexdigest(file), {"lines" => lines}] }
+    data = JSON.generate("suite" => {"coverage" => sanitized})
+    raise ArgumentError if data.bytesize > ActiveImpact::Verification::CiReportFile::MAX_BYTES
     output = File.join(output_dir, "simplecov-resultset.json")
-    File.write(output, JSON.generate(sanitized_coverage(source)))
+    File.write(output, data)
     {"format" => "simplecov-resultset", "path" => "simplecov-resultset.json", "producer_version" => "0.22.0"}
-  rescue ArgumentError, JSON::ParserError
+  rescue Errno::ENOENT
     nil
+  rescue ArgumentError
+    abort "Invalid SimpleCov resultset"
   end
 
   def self.safe_read(path)
     raise ArgumentError unless File.const_defined?(:NOFOLLOW)
     file = File.open(path, File::RDONLY | File::NOFOLLOW)
     before = file.stat
-    source = file.read(ActiveImpact::Verification::CiReportFile::MAX_BYTES + 1)
+    source = file.read(ActiveImpact::Verification::CiReportFile::MAX_BYTES + 1) || ""
     return unless safe_source?(file, before, source)
     source.force_encoding(Encoding::UTF_8)
     source if source.valid_encoding?
@@ -102,18 +106,6 @@ module ActiveImpactCiReportProducer
       return false if File.lstat(current).symlink?
     }
     File.file?(current)
-  rescue SystemCallError
-    false
-  end
-
-  def self.sanitized_coverage(source)
-    resultsets = ActiveImpact::Verification::CiReportFile.parse_json(source)
-    resultsets.to_h do |name, result|
-      coverage = result.fetch("coverage").to_h do |path, lines|
-        [Digest::SHA256.hexdigest(path), lines]
-      end
-      [name, {"coverage" => coverage}]
-    end
   end
 
   def self.provenance(proof, attempt)

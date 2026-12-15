@@ -80,24 +80,38 @@ elements and inconsistent counters are rejected. Test names and failure text
 are never returned. Errors outside an example remain unattributed and cannot
 claim a target.
 
-The optional coverage artifact supports the SimpleCov 0.22.0 `.resultset.json`
-shape: command name to `coverage` to file path to line-hit array. `nil` means a
-non-executable line; a positive integer means a hit; zero means executable but
-uncovered. Counts merge by file and line using the maximum hit count. Percentages
-are never averaged. The producer replaces source paths with hashes before
-writing the local artifact. Coverage remains unattributed, branch coverage is
+The optional coverage artifact reads the line data in this SimpleCov 0.22.0
+`.resultset.json` shape.
+
+```json
+{"RSpec":{"coverage":{"lib/quote.rb":{"lines":[null,1,0]}},"timestamp":1765000000}}
+```
+
+This reports one hit in two executable lines. A `null` entry is non-executable,
+a positive integer is a hit and zero is executable but uncovered. Legacy bare
+line arrays are also accepted. Repeated files merge by maximum count per line.
+The producer hashes paths, replaces command names and discards branch details
+and timestamps. Coverage keys are limited to 4,096 bytes and each line array
+to 20,000 entries. Missing coverage is optional. A malformed supplied resultset
+fails report generation. Coverage remains unattributed, branch coverage is
 reported unavailable, and a line percentage is never treated as a gate. A
 separately declared `coverage` check reports the provider's actual gate result.
 Other SimpleCov producer versions and its public `coverage.json` schema are not
 accepted by this version.
 
-## Trusted CI producer example
+## GitHub Actions producer example
 
 [`activeimpact-ci-report.yml`](../examples/github-actions/activeimpact-ci-report.yml)
-runs the full RSpec suite on the pull request head. It uses RSpec's JSON
-formatter, hashes test identifiers, and writes the bounded JUnit subset plus a
-manifest. It includes a SimpleCov resultset only when the project bundle loads
-SimpleCov 0.22.0. The expected check and shard in this example are the single
+runs the full RSpec suite on the pull request head. Copy it into
+`.github/workflows/` and keep the accompanying Ruby script at
+`examples/github-actions/build-activeimpact-ci-report.rb`. The project bundle
+must include ActiveImpact alpha.6 and RSpec. Checkout fetches full history for
+the base comparison with read-only permissions and no persisted credentials.
+The example starts optional SimpleCov 0.22.0 only in the RSpec process.
+Omit that startup if the project already starts coverage. The producer reads
+RSpec's JSON output, hashes test identifiers and writes JUnit and a manifest.
+Production and upload still run after a failed suite, and the job stays failed.
+The expected check and shard in this example are the single
 full-suite job. A matrix workflow must declare its complete expected job and
 shard list from workflow configuration before combining results; do not build
 that list from uploaded files.

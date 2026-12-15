@@ -42,6 +42,30 @@ RSpec.describe ActiveImpact::Verification::CiReport do
     described_class.new(path: File.join(root, "report.json"), request: request).to_h
   end
 
+  it "merges SimpleCov 0.22 file objects across shards and leaves branches unassessed" do
+    path = "/runner/#{"long/" * 40}quote.rb"
+    source = JSON.generate(
+      "first" => {"coverage" => {path => {"lines" => [nil, 1, 0], "branches" => {}}}, "timestamp" => 1_765_000_000},
+      "second" => {"coverage" => {path => {"lines" => [nil, 0, 0]}}}
+    )
+    expect(ActiveImpact::Verification::CiReportCoverage.read(source)).to include(files: 1, executable: 2,
+      covered: 1, branch_coverage: "unavailable", attribution: "unmapped")
+  end
+
+  it "distinguishes absent coverage from malformed file objects" do
+    expect(report("coverage" => nil).dig(:line_coverage, :status)).to eq("missing")
+    expect(report.dig(:line_coverage, :status)).to eq("reported")
+    File.write(File.join(root, "coverage.json"), '{"RSpec":{"coverage":{"lib/quote.rb":{"lines":[-1]}}}}')
+    manifest = File.join(root, "report.json")
+    expect(described_class.new(path: manifest, request: request).to_h.fetch(:status)).to eq("invalid")
+    [{"branches" => {}}, {"lines" => [nil, -1]}, {"lines" => "0"}, {"lines" => [1], "branches" => 1}].each do |data|
+      source = JSON.generate("RSpec" => {"coverage" => {"lib/quote.rb" => data}})
+      expect { ActiveImpact::Verification::CiReportCoverage.read(source) }.to raise_error(ArgumentError)
+    end
+    source = JSON.generate("RSpec" => {"coverage" => {"x" * 4097 => {"lines" => [1]}}})
+    expect { ActiveImpact::Verification::CiReportCoverage.read(source) }.to raise_error(ArgumentError)
+  end
+
   def execution(shard, xml, retries: 0)
     {"shard" => shard, "check" => (shard == "unit-1") ? "ruby-3.4" : "ruby-4.0",
      "suite" => "full", "attempt" => 1, "conclusion" => "success",

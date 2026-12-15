@@ -28,15 +28,13 @@ module ActiveImpact
     end
 
     def manifest
-      data = read(@path)
-      raise ArgumentError unless data.valid_encoding? && data.encoding == Encoding::UTF_8
-      self.class.parse_json(data)
+      self.class.parse_json(read(@path))
     end
 
-    def self.parse_json(source)
-      raise ArgumentError unless source.valid_encoding? && source.encoding == Encoding::UTF_8
+    def self.parse_json(source, max_key_bytes: 128)
+      raise ArgumentError unless source.bytesize <= MAX_BYTES && source.valid_encoding? && source.encoding == Encoding::UTF_8
       parsed = JSON.parse(source, object_class: UniqueObject, max_nesting: MAX_DEPTH)
-      validate_tree(parsed, 0)
+      validate_tree(parsed, 0, max_key_bytes)
       parsed
     end
 
@@ -65,7 +63,7 @@ module ActiveImpact
         raise ArgumentError unless before.file? && before.size <= MAX_BYTES
         raise ArgumentError if !@read_paths.include?(path) && @read_paths.size > MAX_ARTIFACTS
         raise ArgumentError if @read_bytes + before.size > MAX_TOTAL_BYTES
-        data = file.read(MAX_BYTES + 1)
+        data = file.read(MAX_BYTES + 1) || ""
         raise ArgumentError unless stable?(before, file.stat) && stable?(before, File.lstat(path)) && data.bytesize <= MAX_BYTES
         @read_paths << path
         @read_bytes += data.bytesize
@@ -77,26 +75,24 @@ module ActiveImpact
       [left.dev, left.ino, left.size, left.mtime, left.ctime] == [right.dev, right.ino, right.size, right.mtime, right.ctime]
     end
 
-    def self.validate_tree(value, depth)
+    def self.validate_tree(value, depth, max_key_bytes)
       raise ArgumentError if depth > MAX_DEPTH
       case value
-      when Hash then validate_hash(value, depth)
+      when Hash
+        raise ArgumentError if value.size > MAX_ITEMS
+        value.each do |key, item|
+          raise ArgumentError if key.bytesize > max_key_bytes
+          validate_tree(item, depth + 1, max_key_bytes)
+        end
       when Array
         raise ArgumentError if value.size > MAX_ITEMS
-        value.each { |item| validate_tree(item, depth + 1) }
+        value.each { |item| validate_tree(item, depth + 1, max_key_bytes) }
       when String then raise ArgumentError if value.bytesize > 4_096 || !value.valid_encoding?
       when Integer then raise ArgumentError if value.abs > 2**53
       when Float then raise ArgumentError unless value.finite?
       end
     end
 
-    def self.validate_hash(value, depth)
-      raise ArgumentError if value.size > MAX_ITEMS
-      value.each { |key, item|
-        raise ArgumentError if key.bytesize > 128
-        validate_tree(item, depth + 1)
-      }
-    end
-    private_class_method :validate_tree, :validate_hash
+    private_class_method :validate_tree
   end
 end
