@@ -15,7 +15,8 @@ Gem::Specification.new do |spec|
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
 
-  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "examples/codex/**/*.{rb,json,md}", "exe/activeimpact",
+  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "docs/**/*.md", "examples/codex/**/*.{rb,json,md}",
+    "examples/github-actions/activeimpact-trusted-review.yml", "exe/activeimpact",
     "LICENSE.txt", "README.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md"]
   spec.bindir = "exe"
   spec.executables = ["activeimpact"]

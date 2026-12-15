@@ -24,7 +24,10 @@ RSpec.describe "ActiveImpact Codex gem installation" do
       "examples/codex/v1/activeimpact_codex_bundle_setup_v1.rb",
       "examples/codex/v1/activeimpact_session_start_v1.rb", "examples/codex/v1/activeimpact_task_start_v1.rb",
       "examples/codex/v1/activeimpact_permission_request_v1.rb", "examples/codex/v1/activeimpact_stop_v1.rb",
-      "examples/codex/v1/activeimpact_interrupt_v1.rb")
+      "examples/codex/v1/activeimpact_interrupt_v1.rb", "docs/README.md", "docs/getting-started.md",
+      "docs/reviewing-testing.md", "docs/agents-ci.md", "docs/architecture-reference.md",
+      "docs/contributing.md", "examples/github-actions/activeimpact-trusted-review.yml")
+    expect(installation.files.grep(%r{\Abin/agent/})).to be_empty
     expect(installation.files).not_to include("examples/codex/v1/session_start.rb", "examples/codex/v1/task_start.rb",
       "examples/codex/v1/permission_request.rb", "examples/codex/v1/stop.rb", "examples/codex/v1/interrupt.rb")
   end
