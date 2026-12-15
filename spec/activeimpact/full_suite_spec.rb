@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+require "shellwords"
 require_relative "../support/repository"
 
 RSpec.describe "Contributor Rake tasks" do
@@ -52,6 +54,15 @@ RSpec.describe "Contributor Rake tasks" do
     output, status = rake("spec", "SPEC=spec/visible_spec.rb")
     expect(status).to be_success, output
     expect(output).to include("Focused", "1 example, 0 failures")
+  end
+
+  it "applies SPEC_OPTS display settings only to the outer suite" do
+    write("spec/hidden_spec.rb", 'RSpec.describe("Nested") { it { expect(ENV["SPEC_OPTS"]).to be_nil } }')
+    report = File.join(@root, "results.json")
+    output, status = rake("full_spec", options: "--format json --out #{report.shellescape}")
+
+    expect(status).to be_success, output
+    expect(JSON.parse(File.read(report))["summary"]).to include("example_count" => 2, "failure_count" => 0)
   end
 
   it "keeps setup, display and seed options and fails on the unfiltered example" do

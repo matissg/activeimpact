@@ -51,12 +51,19 @@ module ActiveImpactParallelRSpec
   end
 
   def self.run_serial(seed)
+    spec_opts = ENV["SPEC_OPTS"]
     options = full_suite_options(Dir.pwd)
     options.concat(["--seed", seed.to_s]) if seed
     RSpec.configuration.fail_if_no_examples = true
-    RSpec::Core::Runner.run(["--options", File::NULL, *options, "--", "spec"])
+    RSpec::Core::Runner.trap_interrupt
+    config = RSpec::Core::ConfigurationOptions.new(["--options", File::NULL, *options, "--", "spec"])
+    # RSpec has consumed SPEC_OPTS. Nested RSpec processes need their own formatters and output files.
+    ENV.delete("SPEC_OPTS")
+    RSpec::Core::Runner.new(config).run($stderr, $stdout)
   rescue ArgumentError => error
     abort error.message
+  ensure
+    ENV["SPEC_OPTS"] = spec_opts
   end
 
   def self.worker_environment(root:, name:, home:, temp:)
