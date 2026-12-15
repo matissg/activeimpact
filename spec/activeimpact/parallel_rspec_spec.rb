@@ -314,6 +314,8 @@ RSpec.describe ActiveImpactParallelRSpec::Runner do
     ENV["PATH"] = "#{root}/fake-bin:#{ENV.fetch("PATH")}"
     ENV.delete("SPEC")
     ENV.delete("SPEC_OPTS")
+    ENV.delete("ACTIVEIMPACT_RSPEC_WORKERS")
+    ENV.delete("ACTIVEIMPACT_RSPEC_SEED")
     ENV["ACTIVEIMPACT_PARALLEL_TEST_MODE"] = mode
     ENV["ACTIVEIMPACT_PARALLEL_TEST_LOG"] = log_path
     yield
