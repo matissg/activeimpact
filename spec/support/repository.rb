@@ -20,7 +20,7 @@ RSpec.shared_context "a local project" do
   end
 
   def cli(*args, env: {})
-    Open3.capture3({"ACTIVEIMPACT_BASE" => nil}.merge(env), RbConfig.ruby, "-I#{File.expand_path("../../lib", __dir__)}",
+    Open3.capture3({"ACTIVEIMPACT_BASE" => nil, "SPEC_OPTS" => nil}.merge(env), RbConfig.ruby, "-I#{File.expand_path("../../lib", __dir__)}",
       File.expand_path("../../exe/activeimpact", __dir__), *args, chdir: @root)
   end
 end
