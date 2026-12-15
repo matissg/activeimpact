@@ -27,6 +27,10 @@ module ActiveImpact
       (root == ".") ? path : path.delete_prefix("#{root}/")
     end
 
+    def independent_roots(paths)
+      paths.map { |path| owner(path) }.uniq.select { |root| independent?(root) }
+    end
+
     def independent?(root)
       return false if root == "."
       ProjectFiles.file?(@root, File.join(root, "Gemfile")) ||

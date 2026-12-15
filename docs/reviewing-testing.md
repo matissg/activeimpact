@@ -307,8 +307,11 @@ statically resolved callers in other roots. The summary's `layout.project_roots`
 
 Packwerk's `package.yml` is treated as bounded data. ActiveImpact does not
 enforce Packwerk dependencies or execute package configuration. A package root
-with a separate Gemfile or setup requires independent verification; the
-recommendation stays broad or asks for manual review. Unrecognized executable
+with its own Gemfile or gemspec requires independent verification. If any
+selected spec belongs to such a root, `verify` exits 2 before running hooks
+or RSpec. Its receipt retains the entire selection as skipped, including mixed
+selections. Run each suite from its own root with its verified bundle and setup.
+Unrecognized executable
 roots, ambiguous ownership, symlinks, excessive discovery and malformed
 manifests remain visible as inventory gaps. Use validated relative
 `project_roots` in the trusted policy for a nonstandard layout.

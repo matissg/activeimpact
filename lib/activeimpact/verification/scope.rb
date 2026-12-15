@@ -94,7 +94,7 @@ module ActiveImpact
     end
 
     def independent_roots(paths)
-      roots = paths.map { |path| @layout.owner(path) }.uniq.select { |root| @layout.independent?(root) }
+      roots = @layout.independent_roots(paths)
       return if roots.empty?
       @limitations << "independent project roots require their own verified bundle and setup: #{roots.sort.join(", ")}"
       roots.each { |root| @shared_changes << item(root, "independent_context", "global", "this root has an independent bundle or gemspec.") }

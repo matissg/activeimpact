@@ -45,16 +45,17 @@ module ActiveImpact
 
     def run_suite
       targets = @plan.targets.dup
+      if targets.any? && layout.independent_roots(targets).any?
+        @independent = true
+        return warn "Verification skipped. Run each independent suite from its own root with its verified bundle and setup."
+      end
       env = {"ACTIVEIMPACT_BASE" => @changes.base}
       return if @quality && !run_step(:quality, @quality, env: env)
       if targets.empty?
         puts "No spec targets found. RSpec skipped."
         return
       end
-      if @prepare && targets.any? do |path|
-        local = @plan.respond_to?(:layout) ? @plan.layout.local_path(path) : path
-        local.start_with?("spec/system/")
-      end
+      if @prepare && targets.any? { |path| layout.local_path(path).start_with?("spec/system/") }
         return unless run_step(:preparation, @prepare, env: env.merge("RAILS_ENV" => "test"))
       end
       run_rspec(targets)
@@ -114,6 +115,7 @@ module ActiveImpact
       failure = @steps.values.find { |step| step[:status] == "failed" }
       return failure[:exit_status] || 1 if failure
       return 1 if @size_outcome.fetch(:status) == "failed" || @run_error || @receipt_write_failed
+      return 2 if @independent
       return 1 if (@receipt || @fingerprint.project_id) && @steps[:rspec][:status] != "skipped" &&
         %w[stale unknown].include?(@freshness)
       0
@@ -151,10 +153,13 @@ module ActiveImpact
       warn "Could not record ActiveImpact verification freshness state."
     end
 
+    def layout
+      @layout ||= @plan.respond_to?(:layout) ? @plan.layout : ProjectLayout.new(@changes.root)
+    end
+
     def coverage_environment(root, targets)
       return {} unless @coverage
       require_relative "verification/scope"
-      layout = @plan.respond_to?(:layout) ? @plan.layout : ProjectLayout.new(root)
       scope = @scope || Verification::Scope.new(root: root, paths: @changes.paths, layout: layout, targets: targets)
       scope.coverage_environment(root, targets, enabled: true)
     end
