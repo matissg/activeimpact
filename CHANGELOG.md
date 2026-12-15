@@ -2,6 +2,10 @@
 
 ## 0.1.0.alpha.5 (unreleased)
 
+- Direct Ruby importers must switch `activeimpact/commands/` to `activeimpact/command/` and `ActiveImpact::Commands` to `ActiveImpact::Command` for audit, inspect and snapshot. CLI names are unchanged.
+- Distinguish direct plans from caller-aware impact and show which specs the caller analysis adds.
+- Warn when RSpec exits successfully but a requested receipt cannot confirm execution of the selected specs.
+- Reject filters, dry runs and empty suites during full contributor checks. Focused Rake tasks remain serial.
 - Assess verification receipts against current worktree inputs, plan recommendations and size policy.
 - Require explicit trusted host evidence for broader full-suite coverage and preserve unmapped-source review requirements.
 - Format deterministic, bounded corrective actions from review findings and required verification evidence.

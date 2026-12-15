@@ -45,8 +45,7 @@ class IsolatedActiveImpactGem
 
   def build_and_install
     build_package
-    run!(@environment, RbConfig.ruby, "-S", "gem", "install", "--local", "--ignore-dependencies",
-      "--no-document", "--install-dir", @gem_home, @artifact)
+    run!(@environment, RbConfig.ruby, "-S", "gem", "install", "--local", "--no-document", @artifact)
     full_name = Gem::Package.new(@artifact).spec.full_name
     @gem_root = File.realpath(File.join(@gem_home, "gems", full_name))
   end

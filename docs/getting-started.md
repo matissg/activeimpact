@@ -8,8 +8,10 @@ Use Ruby 3.2 or newer. The gemspec declares Ruby `>= 3.2.0`. Analysis runs in
 the target project's working directory. It does not boot Rails, need a sibling
 checkout, write global configuration, or require a hosted account.
 
-After alpha.5 is available from RubyGems, add the pinned release to the target
-project's Gemfile:
+Check the [RubyGems versions page](https://rubygems.org/gems/activeimpact/versions)
+for `0.1.0.alpha.5`. If it is unavailable, follow the
+[local candidate instructions](contributing.md#install-a-local-candidate).
+For a published version, pin it in the target project's Gemfile.
 
 ```ruby
 source "https://rubygems.org"

@@ -63,17 +63,24 @@ tree before and after the run. If it changed during execution, the result is
 not a qualification of the newer tree. Do not edit files while a full parallel
 run is in progress.
 
-To try an unpublished local candidate, build a gem and install that artifact
-locally instead of changing the public Gemfile instructions:
+## Install a local candidate
+
+Run this from the source checkout with its development bundle installed.
+The local install needs the gem's runtime dependencies already available on
+`gem env path`, including a compatible Prism 1.x. Check with `bundle check`
+and `gem list prism`. The temporary gem home keeps the candidate separate
+while RubyGems can still resolve those dependencies.
 
 ```sh
 bundle exec rake build
 candidate_gem="$PWD/pkg/activeimpact-0.1.0.alpha.5.gem"
 candidate_home="$(mktemp -d)"
-gem install --local --install-dir "$candidate_home" "$candidate_gem"
 dependency_gems="$(gem env path)"
-GEM_HOME="$candidate_home" GEM_PATH="$candidate_home:$dependency_gems" \
+(
+  export GEM_HOME="$candidate_home" GEM_PATH="$candidate_home:$dependency_gems"
+  gem install --local --no-document "$candidate_gem"
   "$candidate_home/bin/activeimpact" version
+)
 ```
 
 For release checks, install the exact candidate into a clean consumer and run
