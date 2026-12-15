@@ -5,7 +5,6 @@ require "json"
 require "open3"
 require "rbconfig"
 require "rubygems/package"
-require "shellwords"
 require "stringio"
 require "tmpdir"
 
@@ -212,7 +211,6 @@ class MissingGemCodexHooks
   def initialize(installation, hooks)
     @installation, @hooks = installation, hooks
     @project = File.join(installation.temporary_root, "without-gem")
-    @shim_path = File.join(installation.temporary_root, "missing-gem-bin")
     prepare_project
   end
 
@@ -223,21 +221,15 @@ class MissingGemCodexHooks
   private
 
   def prepare_project
-    FileUtils.mkdir_p([File.join(@project, ".codex/hooks"), @shim_path])
+    FileUtils.mkdir_p(File.join(@project, ".codex/hooks"))
     scripts = Dir.glob(File.join(@installation.gem_root, "examples/codex/v1/activeimpact_*_v1.rb"))
     FileUtils.cp_r(scripts, File.join(@project, ".codex/hooks"))
     FileUtils.cp(File.join(@installation.gem_root, "examples/codex/v1/hooks.json"),
       File.join(@project, ".codex/hooks.json"))
-    write_ruby_shim
+    FileUtils.touch(File.join(@project, "Gemfile"))
     _output, error, status = Open3.capture3(@installation.environment, "git", "init", "--quiet", "-b", "main",
       chdir: @project)
     raise error unless status.success?
-  end
-
-  def write_ruby_shim
-    shim = File.join(@shim_path, "ruby")
-    File.write(shim, "#!/bin/sh\nexec #{RbConfig.ruby.shellescape} --disable-gems \"$@\"\n")
-    FileUtils.chmod(0o700, shim)
   end
 
   def events
@@ -256,7 +248,6 @@ class MissingGemCodexHooks
 
   def run_hook(event, payload)
     command = @hooks.fetch("hooks").fetch(event).first.fetch("hooks").first.fetch("command")
-    env = @installation.environment.merge("PATH" => "#{@shim_path}:#{ENV.fetch("PATH")}")
-    Open3.capture3(env, "/bin/sh", "-eu", "-c", command, chdir: @project, stdin_data: JSON.generate(payload))
+    Open3.capture3(@installation.environment, "/bin/sh", "-eu", "-c", command, chdir: @project, stdin_data: JSON.generate(payload))
   end
 end

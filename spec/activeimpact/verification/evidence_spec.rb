@@ -2,6 +2,7 @@
 
 require "bundler"
 require "json"
+require "shellwords"
 require "activeimpact/verification"
 require "activeimpact/changes"
 require "activeimpact/policy"
@@ -264,23 +265,21 @@ RSpec.describe "verification evidence" do
     write("app/models/item.rb", "class Item; def call; true; end; end\n")
 
     Dir.mktmpdir("activeimpact-evidence-") do |directory|
-      Dir.mktmpdir("activeimpact-hook-", "/private/tmp") do |hook_directory|
-        quality = File.join(hook_directory, "quality")
-        marker = File.join(hook_directory, "ran")
-        write_hook(quality, "echo quality >> #{marker}")
-        receipt = File.join(directory, "hooked.json")
-        _output, error, status = verify_receipt(receipt, quality: quality, coverage: true)
-        expect(status).to be_success, error
-        expect(File).to exist(marker)
-        expect(assess(receipt).fetch("reason_codes")).to include("stale_receipt")
+      quality = File.join(File.realpath(directory), "quality")
+      marker = File.join(directory, "ran")
+      write_hook(quality, "echo quality >> #{marker.shellescape}")
+      receipt = File.join(directory, "hooked.json")
+      _output, error, status = verify_receipt(receipt, quality: quality, coverage: true)
+      expect(status).to be_success, error
+      expect(File).to exist(marker)
+      expect(assess(receipt).fetch("reason_codes")).to include("stale_receipt")
 
-        File.delete(marker)
-        write_hook(quality, "echo changed >> #{marker}")
-        result = assess(receipt, quality: quality, coverage: true)
+      File.delete(marker)
+      write_hook(quality, "echo changed >> #{marker.shellescape}")
+      result = assess(receipt, quality: quality, coverage: true)
 
-        expect(result.fetch("reason_codes")).to include("stale_receipt")
-        expect(File).not_to exist(marker)
-      end
+      expect(result.fetch("reason_codes")).to include("stale_receipt")
+      expect(File).not_to exist(marker)
     end
   end
 
