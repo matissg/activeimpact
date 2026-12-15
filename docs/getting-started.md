@@ -54,25 +54,22 @@ that runs the selected RSpec files and any hooks you explicitly provide. Treat
 that boundary as a trust decision: run `verify` only in a project whose code
 and configured hooks you trust.
 
-To move from alpha.4, change the Gemfile constraint to alpha.5 and run:
+To upgrade an earlier alpha, update the explicit pin to the available
+candidate and check the resolved version.
 
 ```sh
 bundle update activeimpact
 bundle exec activeimpact version
 ```
 
-To move from alpha.5 to alpha.6, update the explicit pin and run `bundle install`.
 Component-root discovery may expand the eligible spec inventory and therefore
-the required verification scope. Rebuild architecture snapshots because alpha.5
-used an earlier source-grouping contract. Alpha.6 receipt schema 4 and its
-offline CI report import are not readable by alpha.5; regenerate receipts after
-rollback. The CI report is optional, and ordinary local verification does not
-depend on it.
+the required verification scope. Save a new architecture snapshot with alpha.6.
+The earlier `activeimpact-source-groups-v1` grouping used by alpha.5 is
+incompatible with alpha.6 comparisons. On rollback to alpha.5, regenerate
+receipts and omit `--ci-report`. Alpha.5 cannot read schema 4 receipts.
 
-The version 1 `.activeimpact.yml` policy needs no conversion. Existing alpha.4
-architecture snapshots remain readable; comparisons report the analyzer
-version change, so save a new snapshot when you need a baseline produced by the
-same analyzer version. Alpha.5 Codex hooks are opt-in and have no installation
+The version 1 `.activeimpact.yml` policy needs no conversion. Codex hooks
+remain opt-in and have no installation
 or project-state migration step for CLI-only users. Adding the gem does not
 install hooks or edit global configuration.
 Alpha releases can change before 1.0, so keep the version constraint explicit.

@@ -223,7 +223,7 @@ Digests do not contain source bytes or grant trust by themselves. User-global
 RSpec options and `SPEC_OPTS` are part of the execution environment and are
 outside this worktree identity.
 
-Alpha.6 writes receipt schema 4 and may read trusted local CI reports. Alpha.5
+Alpha.6 writes receipt schema 4 and treats local CI reports as unauthenticated. Alpha.5
 does not understand those additions. On rollback, generate a fresh receipt under
 alpha.5 and omit `--ci-report`; the normal project test workflow does not depend
 on imported report files.
@@ -302,7 +302,7 @@ or `db/` paths. Root-level Rails and Ruby paths remain supported, and
 `components/orders/package.yml` and a changed
 `components/orders/app/services/total.rb`, `plan` selects the local
 `components/orders/spec/services/total_spec.rb` convention. `impact` also adds
-statically resolved callers in other roots. The summary's `layout.project_roots`,
+statically resolved callers in other roots. The summary's `project_roots`,
 `code_roots`, `spec_roots` and `omissions` show what the analyzer considered.
 
 Packwerk's `package.yml` is treated as bounded data. ActiveImpact does not
@@ -311,8 +311,8 @@ with its own Gemfile or gemspec requires independent verification. If any
 selected spec belongs to such a root, `verify` exits 2 before running hooks
 or RSpec. Its receipt retains the entire selection as skipped, including mixed
 selections. Run each suite from its own root with its verified bundle and setup.
-Unrecognized executable
-roots, ambiguous ownership, symlinks, excessive discovery and malformed
+Unrecognized executable roots, ambiguous ownership, symlinks, excessive
+discovery and malformed
 manifests remain visible as inventory gaps. Use validated relative
 `project_roots` in the trusted policy for a nonstandard layout.
 Alpha.5 architecture snapshots used an older grouping contract and cannot prove
@@ -409,11 +409,11 @@ rerun with a fresh receipt. Without a receipt, `verify` skips proof capture.
 
 **Automation that requires proof must check `evidence` and require exit 0.**
 The assessment checks both what ran and whether it covers the current change.
-For schema 2, this requires completed, non-dry execution and at least one passing
+Since schema 2, this requires completed, non-dry execution and at least one passing
 example for every selected target. Filtered, skipped, pending-only, uncovered,
 interrupted or unavailable runs remain insufficient. Schema 1 receipts remain
 readable, but they lack execution proof and cannot satisfy verification. Run
-`verify --receipt NEW_PATH` to write schema 2; choose a fresh path because
+`verify --receipt NEW_PATH` to write schema 4. Choose a fresh path because
 existing receipts are never overwritten.
 
 Execution proof is bounded to 4,096 selected specs and 65,536 bytes of selected

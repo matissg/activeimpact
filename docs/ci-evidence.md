@@ -123,8 +123,8 @@ false and the top-level verification result remains open. To make a trusted
 decision, pass an independently authenticated `TrustedHostAdapter` to the Ruby
 API. Never add a CLI trust flag or load an adapter from report data.
 
-Manifest and artifacts are bounded: 5 MiB per file, 20 MiB in total, 32
-artifacts, 20,000 JSON entries, 32 XML nesting levels and 400,000 XML events.
+Limits are 5 MiB per file, 20 MiB in total, 32 artifacts, 20,000 entries
+per JSON array or object, 32 XML nesting levels and 400,000 XML events.
 Manifest paths are relative to the manifest directory; absolute paths,
 traversal, symlinks, duplicate JSON keys, malformed UTF-8, unknown schema
 versions and unsafe XML return a generic invalid-report result. Import does not
@@ -134,5 +134,5 @@ The feature adds REXML as a runtime dependency because Bundler otherwise blocks
 the standard parser in packaged applications. REXML is loaded only with
 `--ci-report`; the importer uses its pull parser and rejects DTDs before parsing.
 The locked local matrix was qualified with REXML 3.4.4. If rolling back to
-alpha.5, remove `--ci-report`; existing receipt readers and the trusted-host
-adapter contract remain unchanged.
+alpha.5, remove `--ci-report` and regenerate receipts. The trusted-host
+adapter contract remains unchanged.

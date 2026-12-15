@@ -60,7 +60,9 @@ and `SPEC_OPTS`. They reject filters, dry runs and empty suites. Use
 serially and do not qualify the full suite.
 
 The developer runner is not shipped in the gem.
-`activeimpact verify` still makes one RSpec invocation for selected targets.
+`activeimpact verify` makes one RSpec invocation for shared-bundle targets.
+If any target needs an independent bundle, it skips the entire selection
+and exits 2.
 
 Parallel workers read the current files in the checkout, including staged,
 unstaged, untracked, renamed, and deleted paths. Each worker has its own home,
