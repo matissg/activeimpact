@@ -14,6 +14,7 @@ RSpec.describe "GitHub Actions pull request workflow" do
     jobs = YAML.safe_load(workflow, aliases: true).fetch("jobs")
 
     expect(jobs.keys).to eq(["build"])
+    expect(jobs.fetch("build").fetch("env")).to include("ACTIVEIMPACT_RSPEC_WORKERS" => "1")
     expect(workflow).to include("pull_request:", "contents: read", "build:", "matrix:",
       "'3.3.14'", "'3.4.13'", "'4.0.10'", "fetch-depth: 0", "persist-credentials: false",
       "check-size --base", "--trusted-policy", "impact --base", "bundle exec rake",

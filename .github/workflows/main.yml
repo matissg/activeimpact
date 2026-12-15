@@ -16,6 +16,7 @@ jobs:
     name: Ruby ${{ matrix.ruby }}
     env:
       BUNDLE_FROZEN: "true"
+      ACTIVEIMPACT_RSPEC_WORKERS: "1"
     strategy:
       matrix:
         ruby:

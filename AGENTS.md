@@ -62,7 +62,9 @@ needs string keys.
 ## Verification
 
 - Add focused regression tests for changed behavior.
-- Run the full test suite and Standard Ruby.
+- Run `bundle exec rake` for the full suite with three isolated workers, followed by Standard Ruby.
+- Use `ACTIVEIMPACT_RSPEC_WORKERS=1 bundle exec rake` for the serial suite. `2` and `3` select that many workers. `bundle exec rake spec SPEC=...` keeps focused runs serial.
+- GitHub Actions sets `ACTIVEIMPACT_RSPEC_WORKERS=1`; local parallel results do not replace the hosted matrix.
 - Run ActiveImpact's own Ruby size checks.
 - Benchmark changes affecting analysis performance.
 - Inspect the packaged gem before release.
