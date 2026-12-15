@@ -47,6 +47,12 @@ the value to `2` to compare with two workers, or `3` for the default worker coun
 Invalid values fail with a message. Set `ACTIVEIMPACT_RSPEC_SEED=20261214` to
 replay a seed. GitHub Actions sets one worker for each Ruby matrix job.
 
+The pull request validator checks the impact summary before the mandatory
+full suite. When only unsupported executables prevent complete analysis,
+`index_complete` is true and `complete` stays false. CI reports the number of
+unassessed paths and requires manual review. Inspect `unassessed_paths` in
+full impact JSON. Additional warnings or gaps block this exception.
+
 Full runs accept setup, ordering and display options in `.rspec`, `.rspec-local`
 and `SPEC_OPTS`. They reject filters, dry runs and empty suites. Use
 `bundle exec rake spec SPEC=spec/path_spec.rb` or

@@ -3,6 +3,7 @@
 require "json"
 require "open3"
 require "rbconfig"
+require_relative "../support/repository"
 
 RSpec.describe "CI impact summary validation" do
   let(:summary) do
@@ -58,15 +59,45 @@ RSpec.describe "CI impact summary validation" do
     expect(base_status).not_to be_success
   end
 
-  it "accepts the known inventory gap reasons and rejects unknown reasons" do
-    known, _, known_status = validate(JSON.generate(summary.merge(
-      recommendation: {action: "manual_review", reason_codes: %w[analysis_incomplete layout_incomplete unmapped_sources unsupported_executable]}
-    )))
-    _, unknown_error, unknown_status = validate(JSON.generate(summary.merge(
-      recommendation: {action: "manual_review", reason_codes: ["run-shell"]}
-    )))
+  context "with checkout CLI output" do
+    include_context "a Git project"
 
-    expect(known_status).to be_success, known + unknown_error
-    expect(unknown_status).not_to be_success
+    def impact
+      output, error, status = cli("impact", "--base", "HEAD", "--explain", "--json", "--summary")
+      expect(status).to be_success, error
+      output
+    end
+
+    it "keeps executable gaps visible while allowing the mandatory suite" do
+      write("lib/item.rb", "class Item; end")
+      write("spec/item_spec.rb")
+      expect(validate(impact).last).to be_success
+      write("tools/private-path.rb", "puts :example")
+      raw = impact
+      expect(JSON.parse(raw)).to include("complete" => false, "warning_count" => 0)
+      output, error, status = validate(raw)
+      expect(status).to be_success, error
+      expect(output).to include("incomplete", "1 unassessed", "manual review", "full suite")
+      expect(output).not_to include("private-path")
+      write("lib/broken.rb", "class Broken")
+      expect(validate(impact).last).not_to be_success
+    end
+
+    it "rejects unexplained, contradictory or mixed gaps" do
+      write("scripts/report.rb")
+      report = JSON.parse(impact)
+      expect(validate(JSON.generate(report)).last).to be_success
+      invalid = [
+        {"complete" => true}, {"index_complete" => false}, {"warning_count" => 1},
+        {"layout_omissions" => {"total" => 1}}, {"unmapped" => {"total" => 1}},
+        {"unassessed_paths" => nil}, {"unsupported" => {"total" => 0}},
+        {"recommendation" => report["recommendation"].merge("action" => "selected_targets")},
+        {"recommendation" => report["recommendation"].merge("reason_codes" => ["run-shell"])},
+        {"recommendation" => report["recommendation"].merge("reason_codes" => ["analysis_incomplete"])}
+      ]
+      invalid.each do |change|
+        expect(validate(JSON.generate(report.merge(change))).last).not_to be_success, change.inspect
+      end
+    end
   end
 end

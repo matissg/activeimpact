@@ -38,7 +38,7 @@ module ActiveImpact
 
       def impact_fields
         {affected_count: @impact[:affected].size, affected: Summary.rows(@impact[:affected]),
-         complete: @impact[:complete], limitations: Summary.rows(@impact[:limitations]),
+         complete: @impact[:complete], index_complete: @impact[:index_complete], limitations: Summary.rows(@impact[:limitations]),
          warning_count: @impact[:warnings].size, edge_count: @impact[:edges].size}
       end
     end

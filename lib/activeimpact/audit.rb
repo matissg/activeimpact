@@ -37,12 +37,12 @@ module ActiveImpact
       graph = Graph.new(index, historical: historical, changed_paths: changes.paths)
       affected, predecessors = graph.affected_with_predecessors(changes.paths)
       edges = graph.edges.select { |edge| affected.include?(edge[:target]) }
-      complete = index.files.values.none? { |file| file[:incomplete] } && layout.omissions.empty? &&
-        index.warning_details.none? { |warning| warning.kind == :baseline_parse } &&
-        index.warning_details.none? { |warning| warning.kind == :ambiguous_reference } &&
-        !changes.paths.any? { |path| layout.unsupported_executable?(path) }
+      index_complete = index.files.values.none? { |file| file[:incomplete] } && layout.omissions.empty? &&
+        index.warning_details.none? { |warning| %i[baseline_parse ambiguous_reference].include?(warning.kind) }
+      complete = index_complete && changes.paths.none? { |path| layout.unsupported_executable?(path) }
       {affected: affected.to_a.sort, edges: edges, warnings: index.warnings.uniq,
-       predecessors: predecessors, complete: complete, warning_details: index.warning_details.uniq.map(&:to_h),
+       predecessors: predecessors, complete: complete, index_complete: index_complete,
+       warning_details: index.warning_details.uniq.map(&:to_h),
        layout: {roots: layout.roots, omissions: layout.omissions}, limitations: LIMITATIONS}
     end
 
