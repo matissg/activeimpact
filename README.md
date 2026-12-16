@@ -8,13 +8,13 @@ ActiveImpact traces Ruby and Rails callers and explains which RSpec files to run
 
 ## Quick start
 
-Use Ruby 3.2+ and a Git project. Check [RubyGems versions](https://rubygems.org/gems/activeimpact/versions) for `0.1.0.alpha.6` before pinning it. If the registry does not list it yet, [install the local candidate](docs/contributing.md#install-a-local-candidate). Once listed, add the pin to your Gemfile.
+Use Ruby 3.2+ and a Git project. Check [RubyGems versions](https://rubygems.org/gems/activeimpact/versions) for `0.1.0.alpha.7` before pinning it. If the registry does not list it yet, [install the local candidate](docs/contributing.md#install-a-local-candidate). Once listed, add the pin to your Gemfile.
 
 ```ruby
 source "https://rubygems.org"
 
 group :development, :test do
-  gem "activeimpact", "= 0.1.0.alpha.6", require: false
+  gem "activeimpact", "= 0.1.0.alpha.7", require: false
 end
 ```
 
@@ -87,7 +87,7 @@ Review warnings, unsupported and unmapped paths, and the recommendation before c
 
 ## Guides
 
-The gem includes the [guide index](docs/README.md) and these alpha.6 candidate guides.
+The gem includes the [guide index](docs/README.md) and these alpha.7 candidate guides.
 
 - [Getting started and upgrading](docs/getting-started.md)
 - [Reviewing and testing changes](docs/reviewing-testing.md)
