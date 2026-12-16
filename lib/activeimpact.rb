@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "activeimpact/project_files"
+require_relative "activeimpact/project_layout"
 require_relative "activeimpact/definitions"
 require_relative "activeimpact/version"
 

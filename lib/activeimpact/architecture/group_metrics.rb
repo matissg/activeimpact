@@ -7,9 +7,9 @@ require_relative "review_leads"
 module ActiveImpact
   module Architecture
     class GroupMetrics
-      def initialize(files, edges)
-        @files, @edges = files, edges
-        @group_by_path = files.to_h { |file| [file[:path], SourceGroup.for(file[:path])] }
+      def initialize(files, edges, layout: nil)
+        @files, @edges, @layout = files, edges, layout
+        @group_by_path = files.to_h { |file| [file[:path], SourceGroup.for(file[:path], layout: layout)] }
         @groups = Hash.new { |hash, name| hash[name] = [] }
         @parents = Hash.new { |hash, name| hash[name] = [] }
         files.each { |file| add_file(file) }
@@ -22,7 +22,7 @@ module ActiveImpact
         {
           groups: group_summaries, parent_totals: parent_summaries,
           relationships: links, test_relationships: test_relationships,
-          review_leads: ReviewLeads.new(@files, links, @file_callers).to_a
+          review_leads: ReviewLeads.new(@files, links, @file_callers, layout: @layout).to_a
         }
       end
 
@@ -41,14 +41,14 @@ module ActiveImpact
       def add_file(file)
         group = @group_by_path.fetch(file[:path])
         @groups[group] << file
-        SourceGroup.parents(group).each { |parent| @parents[parent] << file }
+        SourceGroup.parents(group, layout: @layout).each { |parent| @parents[parent] << file }
       end
 
       def collect_relationships
         @edges.each do |edge|
           source, target = edge.values_at(:source, :target)
           next unless @group_by_path.key?(source)
-          SourceGroup.test?(source) ? add_test_edge(source, target) : add_production_edge(edge, target)
+          SourceGroup.test?(source, layout: @layout) ? add_test_edge(source, target) : add_production_edge(edge, target)
         end
       end
 
@@ -58,8 +58,8 @@ module ActiveImpact
       end
 
       def add_production_edge(edge, target)
-        @file_callers[target] << edge[:source] if @group_by_path.key?(target) && !SourceGroup.test?(target)
-        add_group_relationship(edge) unless SourceGroup.test?(target)
+        @file_callers[target] << edge[:source] if @group_by_path.key?(target) && !SourceGroup.test?(target, layout: @layout)
+        add_group_relationship(edge) unless SourceGroup.test?(target, layout: @layout)
       end
 
       def add_group_relationship(edge)
@@ -71,7 +71,7 @@ module ActiveImpact
       end
 
       def group_for(path)
-        @group_by_path.fetch(path) { SourceGroup.for(path) }
+        @group_by_path.fetch(path) { SourceGroup.for(path, layout: @layout) }
       end
 
       def group_summaries
@@ -104,7 +104,7 @@ module ActiveImpact
       def add_file_metrics(metrics, file)
         metrics[:physical_lines] += file[:lines]
         return add_template_metrics(metrics, file) if SourceGroup.template?(file[:path])
-        add_ruby_metrics(metrics, file) if SourceGroup.ruby?(file[:path])
+        add_ruby_metrics(metrics, file) if SourceGroup.ruby?(file[:path], layout: @layout)
       end
 
       def add_template_metrics(metrics, file)

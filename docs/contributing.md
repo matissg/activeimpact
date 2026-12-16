@@ -47,6 +47,12 @@ the value to `2` to compare with two workers, or `3` for the default worker coun
 Invalid values fail with a message. Set `ACTIVEIMPACT_RSPEC_SEED=20261214` to
 replay a seed. GitHub Actions sets one worker for each Ruby matrix job.
 
+The pull request validator checks the impact summary before the mandatory
+full suite. When only unsupported executables prevent complete analysis,
+`index_complete` is true and `complete` stays false. CI reports the number of
+unassessed paths and requires manual review. Inspect `unassessed_paths` in
+full impact JSON. Additional warnings or gaps block this exception.
+
 Full runs accept setup, ordering and display options in `.rspec`, `.rspec-local`
 and `SPEC_OPTS`. They reject filters, dry runs and empty suites. Use
 `bundle exec rake spec SPEC=spec/path_spec.rb` or
@@ -54,7 +60,9 @@ and `SPEC_OPTS`. They reject filters, dry runs and empty suites. Use
 serially and do not qualify the full suite.
 
 The developer runner is not shipped in the gem.
-`activeimpact verify` still makes one RSpec invocation for selected targets.
+`activeimpact verify` makes one RSpec invocation for shared-bundle targets.
+If any target needs an independent bundle, it skips the entire selection
+and exits 2.
 
 Parallel workers read the current files in the checkout, including staged,
 unstaged, untracked, renamed, and deleted paths. Each worker has its own home,
@@ -73,7 +81,7 @@ while RubyGems can still resolve those dependencies.
 
 ```sh
 bundle exec rake build
-candidate_gem="$PWD/pkg/activeimpact-0.1.0.alpha.5.gem"
+candidate_gem="$PWD/pkg/activeimpact-0.1.0.alpha.6.gem"
 candidate_home="$(mktemp -d)"
 dependency_gems="$(gem env path)"
 (

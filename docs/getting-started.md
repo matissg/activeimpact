@@ -9,7 +9,7 @@ the target project's working directory. It does not boot Rails, need a sibling
 checkout, write global configuration, or require a hosted account.
 
 Check the [RubyGems versions page](https://rubygems.org/gems/activeimpact/versions)
-for `0.1.0.alpha.5`. If it is unavailable, follow the
+for `0.1.0.alpha.6`. If it is unavailable, follow the
 [local candidate instructions](contributing.md#install-a-local-candidate).
 For a published version, pin it in the target project's Gemfile.
 
@@ -17,7 +17,7 @@ For a published version, pin it in the target project's Gemfile.
 source "https://rubygems.org"
 
 group :development, :test do
-  gem "activeimpact", "= 0.1.0.alpha.5", require: false
+  gem "activeimpact", "= 0.1.0.alpha.6", require: false
 end
 ```
 
@@ -54,17 +54,22 @@ that runs the selected RSpec files and any hooks you explicitly provide. Treat
 that boundary as a trust decision: run `verify` only in a project whose code
 and configured hooks you trust.
 
-To move from alpha.4, change the Gemfile constraint to alpha.5 and run:
+To upgrade an earlier alpha, update the explicit pin to the available
+candidate and check the resolved version.
 
 ```sh
 bundle update activeimpact
 bundle exec activeimpact version
 ```
 
-The version 1 `.activeimpact.yml` policy needs no conversion. Existing alpha.4
-architecture snapshots remain readable; comparisons report the analyzer
-version change, so save a new snapshot when you need a baseline produced by the
-same analyzer version. Alpha.5 Codex hooks are opt-in and have no installation
+Component-root discovery may expand the eligible spec inventory and therefore
+the required verification scope. Save a new architecture snapshot with alpha.6.
+The earlier `activeimpact-source-groups-v1` grouping used by alpha.5 is
+incompatible with alpha.6 comparisons. On rollback to alpha.5, regenerate
+receipts and omit `--ci-report`. Alpha.5 cannot read schema 4 receipts.
+
+The version 1 `.activeimpact.yml` policy needs no conversion. Codex hooks
+remain opt-in and have no installation
 or project-state migration step for CLI-only users. Adding the gem does not
 install hooks or edit global configuration.
 Alpha releases can change before 1.0, so keep the version constraint explicit.

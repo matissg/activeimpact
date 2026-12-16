@@ -17,7 +17,7 @@ module ActiveImpact
       end
 
       def reference_link(path)
-        detail = [::ActiveImpact::Architecture::SourceGroup.for(path), "reachability.md"].join("/")
+        detail = [::ActiveImpact::Architecture::SourceGroup.for(path, layout: @layout), "reachability.md"].join("/")
         url = detail.split("/").map { |part| URI::DEFAULT_PARSER.escape(part, /[^A-Za-z0-9_.~-]/) }.join("/")
         "[#{markdown(path)}](#{url})"
       end
@@ -26,8 +26,9 @@ module ActiveImpact
     class ArchitectureSummary
       include Presentation::Markdown
 
-      def initialize(report)
+      def initialize(report, layout: nil)
         @report = report
+        @layout = layout
         @group_examples = group_examples
       end
 
@@ -103,8 +104,10 @@ module ActiveImpact
       def group_examples
         @report[:edges].sort_by { |edge| [edge[:source], edge[:line] || 0, edge[:target]] }
           .each_with_object({}) do |edge, examples|
-            next if ::ActiveImpact::Architecture::SourceGroup.test?(edge[:source]) || ::ActiveImpact::Architecture::SourceGroup.test?(edge[:target])
-            from, to = ::ActiveImpact::Architecture::SourceGroup.for(edge[:source]), ::ActiveImpact::Architecture::SourceGroup.for(edge[:target])
+            next if ::ActiveImpact::Architecture::SourceGroup.test?(edge[:source], layout: @layout) ||
+              ::ActiveImpact::Architecture::SourceGroup.test?(edge[:target], layout: @layout)
+            from = ::ActiveImpact::Architecture::SourceGroup.for(edge[:source], layout: @layout)
+            to = ::ActiveImpact::Architecture::SourceGroup.for(edge[:target], layout: @layout)
             next if from == to
             evidence = (edge[:kind] == :dynamic) ? :dynamic : :static
             examples[[from, to, evidence]] ||= edge[:source]
@@ -218,9 +221,9 @@ module ActiveImpact
     class ReportSummary
       include Presentation::Markdown
 
-      def initialize(report)
+      def initialize(report, layout: nil)
         @report = report
-        @architecture = ArchitectureSummary.new(report)
+        @architecture = ArchitectureSummary.new(report, layout: layout)
       end
 
       def render
@@ -237,7 +240,9 @@ module ActiveImpact
       end
 
       def scope
-        ["## Scope and limitations", "", *@report[:limitations]].join("\n")
+        layout = @report[:layout] || {roots: ["."], omissions: []}
+        ["## Scope and limitations", "", "Project roots: #{layout[:roots].join(", ")}.",
+          *layout[:omissions], *@report[:limitations]].join("\n")
       end
 
       def warning_section
@@ -254,8 +259,9 @@ module ActiveImpact
     class ReportWriter
       include Presentation::Markdown
 
-      def initialize(report)
+      def initialize(report, layout: nil)
         @report = report
+        @layout = layout
         @incoming = report[:edges].group_by { |edge| edge[:target] }
       end
 
@@ -271,11 +277,13 @@ module ActiveImpact
       def write_summary(directory)
         File.write(File.join(directory, "audit.json"), JSON.pretty_generate(@report) + "\n")
         File.write(File.join(directory, "architecture.json"), JSON.generate(@report[:architecture]) + "\n")
-        File.write(File.join(directory, "summary.md"), ReportSummary.new(@report).render)
+        File.write(File.join(directory, "summary.md"), ReportSummary.new(@report, layout: @layout).render)
       end
 
       def write_group_reports(directory)
-        @report[:files].group_by { |file| ::ActiveImpact::Architecture::SourceGroup.for(file[:path]) }.each do |name, files|
+        @report[:files].group_by do |file|
+          ::ActiveImpact::Architecture::SourceGroup.for(file[:path], layout: @layout)
+        end.each do |name, files|
           folder = File.join(directory, name)
           FileUtils.mkdir_p(folder)
           write_inventory(folder, files)

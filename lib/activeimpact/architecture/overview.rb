@@ -24,10 +24,11 @@ module ActiveImpact
         {revision: nil, state: "unknown"}
       end
 
-      def initialize(files:, edges:, duplicates:, diagnostics:, complete:, provenance:)
+      def initialize(files:, edges:, duplicates:, diagnostics:, complete:, provenance:, layout: nil)
         @files, @duplicates, @diagnostics = files, duplicates, diagnostics
         @complete, @provenance = complete, provenance
-        @groups = GroupMetrics.new(files, edges).to_h
+        @layout = layout
+        @groups = GroupMetrics.new(files, edges, layout: layout).to_h
       end
 
       def to_h
@@ -35,6 +36,8 @@ module ActiveImpact
           schema_version: SCHEMA_VERSION, analyzer_version: VERSION,
           snapshot_kind: "complete_architecture",
           scope: "project-relative-index-v1", grouping: SourceGroup::GROUPING_ID,
+          project_roots: @layout ? @layout.roots : ["."],
+          layout_omissions: @layout ? @layout.omissions : [],
           metrics_version: METRICS_VERSION, complete: @complete,
           warnings: warning_counts, provenance: @provenance, totals: totals,
           groups: @groups[:groups], parent_totals: @groups[:parent_totals],
@@ -49,16 +52,16 @@ module ActiveImpact
       def totals
         {
           indexed_files: @files.size, physical_lines: @files.sum { |row| row[:lines] },
-          application: category_totals { |path| path.start_with?("app/") && SourceGroup.ruby?(path) },
-          library: category_totals { |path| path.start_with?("lib/") && SourceGroup.ruby?(path) },
-          tests: category_totals { |path| SourceGroup.test?(path) },
-          specs: category_totals { |path| path.start_with?("spec/") && path.end_with?("_spec.rb") },
+          application: category_totals { |path| local(path).start_with?("app/") && SourceGroup.ruby?(path, layout: @layout) },
+          library: category_totals { |path| local(path).start_with?("lib/") && SourceGroup.ruby?(path, layout: @layout) },
+          tests: category_totals { |path| SourceGroup.test?(path, layout: @layout) },
+          specs: category_totals { |path| @layout ? @layout.spec?(path) : path.start_with?("spec/") && path.end_with?("_spec.rb") },
           test_support: category_totals { |path| test_support?(path) },
           templates: category_totals { |path| SourceGroup.template?(path) },
-          configuration: category_totals { |path| path.start_with?("config/") },
-          migrations: category_totals { |path| path.start_with?("db/migrate/") },
+          configuration: category_totals { |path| local(path).start_with?("config/") },
+          migrations: category_totals { |path| local(path).start_with?("db/migrate/") },
           other: category_totals { |path| other_input?(path) },
-          methods: @files.sum { |row| SourceGroup.ruby?(row[:path]) ? row[:methods].size : 0 },
+          methods: @files.sum { |row| SourceGroup.ruby?(row[:path], layout: @layout) ? row[:methods].size : 0 },
           long_methods: long_method_count
         }
       end
@@ -70,19 +73,25 @@ module ActiveImpact
 
       def long_method_count
         @files.sum do |row|
-          next 0 unless SourceGroup.ruby?(row[:path])
+          next 0 unless SourceGroup.ruby?(row[:path], layout: @layout)
           row[:methods].count { |method| method[:lines] > SizeCheck::METHOD_LIMIT }
         end
       end
 
       def other_input?(path)
-        !SourceGroup.test?(path) && !SourceGroup.template?(path) &&
-          !path.start_with?("app/", "lib/", "config/", "db/migrate/")
+        local = local(path)
+        !SourceGroup.test?(path, layout: @layout) && !SourceGroup.template?(path) &&
+          !local.start_with?("app/", "lib/", "config/", "db/migrate/")
       end
 
       def test_support?(path)
-        path.start_with?("spec/") && !path.end_with?("_spec.rb") ||
-          path.start_with?("test/support/", "test/fixtures/")
+        local = local(path)
+        local.start_with?("spec/") && !local.end_with?("_spec.rb") ||
+          local.start_with?("test/support/", "test/fixtures/")
+      end
+
+      def local(path)
+        @layout ? @layout.local_path(path) : path
       end
 
       def warning_counts

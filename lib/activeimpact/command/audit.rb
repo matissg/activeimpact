@@ -11,9 +11,10 @@ module ActiveImpact
         require_relative "../presentation/report_writer"
         options = parse(args)
         baseline = Architecture::Snapshot.load(options[:compare]) if options[:compare]
-        report = ::ActiveImpact::Audit.new(options[:root]).report
-        comparison = add_comparison(report, baseline)
-        Presentation::ReportWriter.new(report).write(options[:output]) if options[:output]
+        audit = ::ActiveImpact::Audit.new(options[:root])
+        report = audit.report
+        comparison = add_comparison(report, baseline, layout: audit.layout)
+        Presentation::ReportWriter.new(report, layout: audit.layout).write(options[:output]) if options[:output]
         return puts JSON.generate(report) if options[:json]
         options[:verbose] ? print_verbose(report, comparison) : print_summary(report, comparison, options[:output])
       end
@@ -35,10 +36,10 @@ module ActiveImpact
         options
       end
 
-      def add_comparison(report, baseline)
+      def add_comparison(report, baseline, layout:)
         return unless baseline
         comparison = Architecture::Comparison.new(baseline: baseline, current: report[:architecture],
-          files: report[:files], edges: report[:edges])
+          files: report[:files], edges: report[:edges], layout: layout)
         report[:comparison] = comparison.to_h
         comparison
       end

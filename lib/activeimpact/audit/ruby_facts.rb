@@ -23,8 +23,9 @@ module ActiveImpact
       private_constant :EFFECTS, :EFFECT_BY_CALL
       attr_reader :references, :effects, :warnings, :metrics, :fingerprints
 
-      def initialize(source, path)
+      def initialize(source, path, layout: nil)
         @path = path
+        @layout = layout
         @references = []
         @effects = Set.new
         @warnings = []
@@ -32,7 +33,7 @@ module ActiveImpact
         @fingerprints = {}
         @local_strings = nil
         @assignments = []
-        @routes = RailsCalls.new(path, references, warnings)
+        @routes = RailsCalls.new(path, references, warnings, layout: layout)
         # A template runs inside a rendering method, where yield is valid.
         options = path.end_with?(".erb") ? {scopes: [[]]} : {}
         super(source, path, **options)

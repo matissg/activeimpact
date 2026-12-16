@@ -135,6 +135,72 @@ RSpec.describe "verification evidence" do
     end
   end
 
+  it "shows malformed offline CI input without allowing it to satisfy verification" do
+    add_items(1)
+    @base = git("rev-parse", "HEAD")
+    change_items(1)
+    Dir.mktmpdir("activeimpact-ci-report-") do |directory|
+      path = File.join(directory, "report.json")
+      File.write(path, '{"schema_version":1}')
+      output, _error, status = cli("evidence", "--base", @base, "--ci-report", path, "--json")
+      result = JSON.parse(output)
+
+      expect(status.exitstatus).to eq(2)
+      expect(result.dig("evidence", "ci_report")).to include("status" => "invalid", "authenticated" => false)
+      expect(result.fetch("status")).not_to eq("satisfied")
+    end
+  end
+
+  it "shows a matching green CI report but still requires authenticated full-suite evidence" do
+    add_items(1)
+    @base = git("rev-parse", "HEAD")
+    change_items(1)
+    git("remote", "add", "origin", "https://github.com/example/sample.git")
+    changes = ActiveImpact::Changes.new(root: @root, base: @base)
+    plan = ActiveImpact::Verification::SpecPlan.new(root: @root, paths: changes.paths)
+    policy = ActiveImpact::Policy.new(changes)
+    limits = policy.effective_limits({})
+    size = {path: policy.path, present: policy.source_present, source_digest: policy.source_digest,
+            source: "worktree", limits: limits, uncertain_references: policy.uncertain_references, status: "passed"}
+    observation = ActiveImpact::Verification::WorktreeFingerprint.new(changes, targets: plan.targets,
+      options: {coverage: false, impact: false}, policy: size).capture
+    provenance = {base: changes.base, head: observation.head, tested_commit: observation.head,
+                  inputs_digest: observation.inputs_digest, content_digest: observation.content_digest,
+                  analyzer_version: ActiveImpact::VERSION, repository_digest: changes.repository_digest,
+                  policy_digest: Digest::SHA256.hexdigest(JSON.generate(size.slice(:path, :source_digest, :limits))),
+                  eligible_spec_count: plan.eligible_spec_count}
+
+    Dir.mktmpdir("activeimpact-matched-ci-") do |directory|
+      report_path = write_matching_ci_report(directory, provenance)
+      scope = ActiveImpact::Verification::Scope.new(root: @root, paths: changes.paths,
+        previous_paths: changes.previous_paths, previous_options: changes.previous_rspec_options,
+        layout: changes.layout, targets: plan.targets)
+      result = ActiveImpact::Verification::Evidence.new(changes: changes, plan: plan, scope: scope,
+        size: size, fingerprint_policy: size, ci_report_path: report_path).to_h
+
+      expect(result.dig(:evidence, :ci_report)).to include(status: "matched", authenticated: false, passed: true)
+      expect(result[:status]).not_to eq("satisfied")
+      expect(result[:next_safe_action]).to eq("run_selected_targets")
+    end
+  end
+
+  def write_matching_ci_report(directory, provenance)
+    File.write(File.join(directory, "tests.xml"), "<testsuites name=\"full\"><testsuite name=\"full\" tests=\"1\" failures=\"0\"><testcase classname=\"Item\" name=\"call\"/></testsuite></testsuites>")
+    execution = {"check" => "full-rspec", "shard" => "full", "suite" => "full", "attempt" => 1,
+                 "conclusion" => "success", "counts" => {"examples" => 1, "failures" => 0, "errors" => 0,
+                                                         "unattributed_errors" => 0, "skipped" => 0, "retries" => 0, "retry_failures" => 0,
+                                                         "retry_errors" => 0}, "junit" => "tests.xml"}
+    manifest = {"schema_version" => 1,
+                "provenance" => provenance.transform_keys(&:to_s).merge("run_kind" => "head", "run_id" => "matched-run",
+                  "attempt" => 1, "suite" => "full"), "provider" => {"status" => "completed", "conclusion" => "success"},
+                "expected" => {"checks" => ["full-rspec"], "shards" => ["full"]},
+                "checks" => [{"id" => "full-rspec", "kind" => "tests", "conclusion" => "success"}],
+                "executions" => [execution], "coverage" => nil}
+    path = File.join(directory, "report.json")
+    File.write(path, JSON.generate(manifest))
+    path
+  end
+
   it "keeps an unmapped source visible after selected specs pass" do
     write("app/models/item.rb", "class Item; end\n")
     write("spec/models/item_spec.rb", <<~SPEC)

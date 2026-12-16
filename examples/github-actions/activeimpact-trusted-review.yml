@@ -81,7 +81,9 @@ jobs:
           recommendation = report && report["recommendation"]
           valid &&= recommendation.is_a?(Hash) && %w[selected_targets full_suite manual_review].include?(recommendation["action"]) if valid
           valid &&= recommendation["reason_codes"].is_a?(Array) &&
-            recommendation["reason_codes"].all? { |reason| %w[shared_setup near_full no_targets].include?(reason) } if valid
+            recommendation["reason_codes"].all? do |reason|
+              %w[shared_setup near_full no_targets layout_incomplete unmapped_sources unsupported_executable analysis_incomplete].include?(reason)
+            end if valid
           verification = report && report["verification"]
           valid &&= verification.is_a?(Hash) && verification["executed"] == false if valid
           valid &&= [verification["selected_targets"], verification["eligible_spec_count"]].all? do |count|

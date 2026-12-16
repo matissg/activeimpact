@@ -8,8 +8,9 @@ require_relative "comparison_metrics"
 module ActiveImpact
   module Architecture
     class Comparison
-      def initialize(baseline:, current:, files:, edges:)
+      def initialize(baseline:, current:, files:, edges:, layout: nil)
         @baseline, @current = ComparisonSnapshot.normalize(baseline), ComparisonSnapshot.normalize(current)
+        @layout = layout
         @relationships = relation_changes(edges)
         @metrics = ComparisonMetrics.new(@baseline, @current, files, relationships: @relationships).to_h
       end
@@ -56,10 +57,10 @@ module ActiveImpact
 
       def relationship_examples(edges, added)
         return {} if added.empty?
-        groups = Hash.new { |hash, path| hash[path] = SourceGroup.for(path) }
+        groups = Hash.new { |hash, path| hash[path] = SourceGroup.for(path, layout: @layout) }
         edges.each_with_object({}) do |edge, index|
           source, target = edge.values_at(:source, :target)
-          next if SourceGroup.test?(source) || SourceGroup.test?(target)
+          next if SourceGroup.test?(source, layout: @layout) || SourceGroup.test?(target, layout: @layout)
           key = [groups[source], groups[target], (edge[:kind] == :dynamic) ? "dynamic" : "static"]
           next unless added.include?(key)
           index[key] = source if !index.key?(key) || source < index[key]

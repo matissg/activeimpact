@@ -2,6 +2,8 @@
 
 require "open3"
 require "stringio"
+require "digest"
+require_relative "project_layout"
 
 module ActiveImpact
   class Changes
@@ -28,8 +30,27 @@ module ActiveImpact
       baseline_sources.fetch(".rspec").dup.force_encoding(Encoding.default_external)
     end
 
-    def previous_sources
-      baseline_sources.except(".rspec")
+    def previous_sources(layout: self.layout)
+      baseline_sources.except(".rspec").select { |path, _source| layout.source?(path) }
+    end
+
+    def layout(configured_roots: nil, refresh: false, paths: nil, current_paths: nil)
+      configured_roots ||= @configured_roots || []
+      key = configured_roots.uniq.sort.freeze
+      @layouts ||= {}
+      if refresh || !@layouts.key?(key)
+        @layouts[key] = ProjectLayout.new(root, paths: paths, current_paths: current_paths,
+          configured_roots: key, changed_paths: @paths)
+      end
+      @configured_roots = key
+      @layouts[key]
+    end
+
+    def layout_inputs
+      sets = input_paths
+      layout(refresh: true, paths: sets.values.flatten,
+        current_paths: sets.values_at(:tracked, :untracked).flatten)
+      sets
     end
 
     def head
@@ -38,6 +59,16 @@ module ActiveImpact
 
     def current_head
       git("rev-parse", "HEAD").strip
+    end
+
+    def repository_digest
+      @repository_digest ||= begin
+        remote = git("config", "--get", "remote.origin.url").strip
+        path = remote[%r{(?:github\.com[:/])([^/]+/[^/]+?)(?:\.git)?\z}i, 1]
+        Digest::SHA256.hexdigest(path.downcase) if path
+      end
+    rescue ArgumentError
+      nil
     end
 
     def input_paths
@@ -107,7 +138,7 @@ module ActiveImpact
         paths.push(path, destination)
         if mode.start_with?(":100")
           @previous_paths << path
-          @originals[path] = oid if ruby_source?(path) || path == ".rspec"
+          @originals[path] = oid if path.end_with?(".rb") || path == ".rspec"
         end
         files[destination] = (status == "A") ? nil : path unless status == "D"
       end
@@ -120,10 +151,6 @@ module ActiveImpact
         files[path] = previous_paths.include?(path) ? path : nil
         paths << path
       end
-    end
-
-    def ruby_source?(path)
-      path.start_with?("app/", "lib/") && path.end_with?(".rb")
     end
 
     def project_paths(output, prefix)

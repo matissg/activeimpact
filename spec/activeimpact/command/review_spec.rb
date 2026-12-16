@@ -22,6 +22,10 @@ RSpec.describe "activeimpact review" do
     "class Example\n  def work\n" + ("    true\n" * lines) + "  end\nend\n"
   end
 
+  def class_source(lines, name: "Account")
+    "class #{name}\n" + (0...lines).map { |index| "  attr_reader :field_#{index}\n" }.join + "end\n"
+  end
+
   def policy_source(limit = 10)
     "version: 1\nlimits:\n  method: #{limit}\n  type: 150\nuncertain_references: advisory\n"
   end
@@ -66,6 +70,98 @@ RSpec.describe "activeimpact review" do
     report, error, status = review(base, "--trusted-policy")
     expect(status.exitstatus).to eq(3), error
     expect(report.dig("findings", 0, "code")).to eq("size_growth")
+  end
+
+  it "reports proportionate size deltas for oversized definitions" do
+    write(".activeimpact.yml", policy_source)
+    path = "app/models/account.rb"
+    write(path, class_source(160))
+    write("spec/models/account_spec.rb")
+    base = commit
+
+    write(path, class_source(161))
+    report, error, status = review(base, "--trusted-policy")
+    expect(status.exitstatus).to eq(3), error
+    growth = report.fetch("findings").find { |finding| finding.fetch("code") == "size_growth" }
+    expect(growth.fetch("evidence")).to include("previous_size" => 160, "current_size" => 161,
+      "signed_change" => 1, "previous_limit" => 150, "limit" => 150, "allowed" => 160,
+      "previous_excess" => 10, "existing_debt" => true, "required_reduction" => 1,
+      "change_status" => "growth_of_existing_debt")
+    action = report.dig("corrective_feedback", "actions").find { |row| row.fetch("reason") == "size_growth" }
+    expect(action.fetch("instruction")).to eq("Remove the added lines or reduce this definition to its allowed size.")
+    expect(action.dig("evidence", "allowed")).to eq(160)
+
+    write(path, class_source(160) + "# changed comment\n")
+    report, error, status = review(base, "--trusted-policy")
+    expect(status.exitstatus).to eq(0), error
+    expect(report.fetch("findings").find { |finding| finding.fetch("code") == "existing_size_debt" }
+      .dig("evidence", "change_status")).to eq("unchanged")
+
+    write(path, class_source(159))
+    report, error, status = review(base, "--trusted-policy")
+    expect(status.exitstatus).to eq(0), error
+    improvement = report.fetch("findings").find { |finding| finding.fetch("code") == "existing_size_debt" }
+    expect(improvement.dig("evidence", "change_status")).to eq("improved")
+    improved_action = report.dig("corrective_feedback", "actions").find { |row| row.fetch("reason") == "existing_size_debt" }
+    expect(improved_action.fetch("instruction")).to include("no size correction is required")
+
+    write(path, class_source(150))
+    report, error, status = review(base, "--trusted-policy")
+    expect(status.exitstatus).to eq(0), error
+    resolved = report.fetch("findings").find { |finding| finding.fetch("code") == "existing_size_debt" }
+    expect(resolved.dig("evidence", "change_status")).to eq("resolved")
+  end
+
+  it "separates first crossings and policy limit changes from measured growth" do
+    write(".activeimpact.yml", policy_source)
+    path = "app/models/account.rb"
+    write(path, class_source(149))
+    write("spec/models/account_spec.rb")
+    base = commit
+    write(path, class_source(151))
+
+    report, error, status = review(base, "--trusted-policy")
+    expect(status.exitstatus).to eq(3), error
+    first_crossing = report.fetch("findings").find { |finding| finding.fetch("code") == "size_growth" }
+    expect(first_crossing.fetch("evidence")).to include("previous_size" => 149, "current_size" => 151,
+      "signed_change" => 2, "previous_excess" => 0, "allowed" => 150,
+      "required_reduction" => 1, "change_status" => "first_crossing")
+
+    write(path, class_source(145))
+    base = commit
+    write(".activeimpact.yml", policy_source.sub("type: 150", "type: 140"))
+    write(path, class_source(145) + "# policy changed\n")
+    report, error, status = review(base)
+    expect(status.exitstatus).to eq(0), error
+    limit_change = report.fetch("findings").find { |finding| finding.fetch("code") == "existing_size_debt" }
+    expect(limit_change.fetch("evidence")).to include("previous_size" => 145, "current_size" => 145,
+      "signed_change" => 0, "previous_limit" => 150, "limit" => 140, "allowed" => 145,
+      "required_reduction" => 0, "change_status" => "limit_changed")
+  end
+
+  it "requires review when duplicate definitions make the size baseline ambiguous" do
+    write(".activeimpact.yml", policy_source)
+    path = "app/models/account.rb"
+    write(path, class_source(160) + class_source(160))
+    write("spec/models/account_spec.rb")
+    base = commit
+    write(path, "# moved definition\n" + class_source(161))
+
+    report, error, status = review(base, "--trusted-policy")
+
+    expect(status.exitstatus).to eq(2), error
+    expect(report.fetch("result")).to eq("review_required")
+    ambiguous = report.fetch("findings").select do |finding|
+      finding.dig("evidence", "change_status") == "ambiguous_baseline"
+    end
+    expect(ambiguous).not_to be_empty
+    expect(ambiguous.all? { |finding| finding.fetch("severity") == "advisory" }).to be(true)
+    expect(ambiguous.all? { |finding| finding.dig("evidence", "allowed").nil? }).to be(true)
+    expect(ambiguous.all? { |finding| finding.dig("evidence", "required_reduction").nil? }).to be(true)
+    action = report.dig("corrective_feedback", "actions").find do |item|
+      item.fetch("reason") == "existing_size_debt"
+    end
+    expect(action.fetch("instruction")).to include("multiple matching definitions")
   end
 
   it "preserves the allowance for a renamed oversized definition" do
@@ -120,7 +216,7 @@ RSpec.describe "activeimpact review" do
     6.times { |index| write("app/models/unmapped_#{index}.rb", "class Unmapped#{index}; end\n") }
 
     full, error, status, full_output = review(base)
-    expect(status.exitstatus).to eq(2), error
+    expect(status.exitstatus).to eq(2), error + full.to_s
     expect(full.fetch("result")).to eq("review_required")
     expect(full.fetch("findings").map { |finding| finding.fetch("code") }).to include(
       "duplicate_method_body", "dynamic_reference", "unmapped_source"
@@ -130,8 +226,14 @@ RSpec.describe "activeimpact review" do
     expect(dynamic_paths).to eq(["lib/dynamic.rb"])
     duplicate = full.fetch("findings").find { |finding| finding.fetch("code") == "duplicate_method_body" }
     expect(duplicate.dig("location", "path")).to eq("lib/one.rb")
+    expect(duplicate.fetch("evidence")).to include("previous_occurrences" => 0, "current_occurrences" => 3,
+      "change_status" => "no_comparable_baseline"), error
+    expect(duplicate).to include("evidence_basis" => "static_duplicate_comparison", "confidence" => "low")
     expect(full.fetch("findings").all? { |finding| finding.fetch("severity") == "advisory" }).to be(true)
     expect(full.inspect).not_to include("private-marker instruction")
+    dynamic = full.fetch("findings").find { |finding| finding.fetch("code") == "dynamic_reference" }
+    expect(dynamic.fetch("evidence")).to include("current_occurrences" => 1, "change_status" => "introduced")
+    expect(dynamic.fetch("evidence_basis")).to eq("unresolved_static_reference")
 
     summary, error, status, output = review(base, "--summary")
     expect(status.exitstatus).to eq(2), error
@@ -141,6 +243,67 @@ RSpec.describe "activeimpact review" do
     expect(summary.dig("findings", "examples").size).to eq(5)
     expect(review(base, "--summary").last).to eq(output)
     expect(review(base).last).to eq(full_output)
+  end
+
+  it "compares dynamic references with the touched file baseline" do
+    path = "lib/dynamic.rb"
+    write(path, "class Dynamic; def self.load; Object.const_get('Dynamic'); end; end\n")
+    write("spec/dynamic_spec.rb")
+    base = commit
+    write(path, File.read(File.join(@root, path)) + "# unchanged reference\n")
+
+    report, error, status = review(base)
+
+    expect(status.exitstatus).to eq(2), error
+    finding = report.fetch("findings").find { |item| item.fetch("code") == "dynamic_reference" }
+    expect(finding.fetch("evidence")).to include("previous_occurrences" => 1, "current_occurrences" => 1,
+      "change_status" => "unchanged")
+    expect(finding.fetch("confidence")).to eq("low")
+  end
+
+  it "preserves distinct dynamic references on the same line" do
+    path = "lib/dynamic.rb"
+    write(path, "class Dynamic; def self.load; Object.const_get('First'); Object.const_get('Second'); end; end\n")
+    write("spec/dynamic_spec.rb")
+    base = commit
+    write(path, File.read(File.join(@root, path)) + "# changed\n")
+
+    report, error, status = review(base)
+
+    expect(status.exitstatus).to eq(2), error
+    findings = report.fetch("findings").select { |item| item.fetch("code") == "dynamic_reference" }
+    expect(findings.size).to eq(2)
+    expect(findings.map { |item| item.dig("location", "line") }.uniq).to eq([1])
+    expect(findings.map { |item| item.fetch("evidence") }.uniq.size).to eq(1)
+  end
+
+  it "recognizes duplicate bodies already present in a touched file" do
+    path = "lib/duplicate.rb"
+    write(path, <<~SOURCE)
+      class Duplicate
+        def first
+          one
+          two
+          three
+        end
+
+        def second
+          one
+          two
+          three
+        end
+      end
+    SOURCE
+    write("spec/duplicate_spec.rb")
+    base = commit
+    write(path, File.read(File.join(@root, path)) + "# unchanged bodies\n")
+
+    report, error, status = review(base)
+
+    expect(status.exitstatus).to eq(2), error
+    finding = report.fetch("findings").find { |item| item.fetch("code") == "duplicate_method_body" }
+    expect(finding.fetch("evidence")).to include("previous_occurrences" => 2, "current_occurrences" => 2,
+      "change_status" => "existing")
   end
 
   it "marks incomplete discovery for human review and reports tool failures separately" do
@@ -156,6 +319,35 @@ RSpec.describe "activeimpact review" do
     expect(missing_base.last.exitstatus).to eq(4)
     expect(failure).to include("complete" => false, "result" => "analysis_failure")
     expect(failure.dig("findings", 0, "code")).to eq("analysis_failure")
+  end
+
+  it "reports considered project roots and a clean no-change review" do
+    write("components/orders/package.yml", "enforce_dependencies: true\n")
+    write("components/orders/app/services/total.rb", "class Total; end\n")
+    write("components/orders/spec/services/total_spec.rb", "RSpec.describe Total do; end\n")
+    base = commit
+
+    report, error, status = review(base)
+
+    expect(status.exitstatus).to eq(0), error
+    expect(report).to include("complete" => true, "result" => "clean", "changed_count" => 0)
+    expect(report.fetch("layout")).to include("project_roots" => [".", "components/orders"],
+      "code_roots" => ["components/orders/app"], "spec_roots" => ["components/orders/spec"])
+  end
+
+  it "keeps an omitted hidden package visible when only a root model changes" do
+    write("components/.hidden/app/models/secret.rb", "class Secret; end\n")
+    write("components/.hidden/spec/models/secret_spec.rb", "RSpec.describe Secret do; end\n")
+    write("app/models/price.rb", "class Price; end\n")
+    base = commit
+    write("app/models/price.rb", "class Price; def self.value; 1; end; end\n")
+
+    report, error, status = review(base)
+
+    expect(status.exitstatus).to eq(2), error
+    expect(report).to include("complete" => false, "result" => "review_required")
+    expect(report.dig("layout", "omissions").join).to include("components/.hidden")
+    expect(report.fetch("recommendation").fetch("action")).to eq("manual_review")
   end
 
   it "marks a review stale when relevant source changes during analysis" do

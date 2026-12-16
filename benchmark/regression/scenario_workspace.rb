@@ -8,7 +8,9 @@ module ActiveImpactRegression
   DETERMINISTIC_ENV = {
     "GIT_CONFIG_NOSYSTEM" => "1",
     "GIT_CONFIG_GLOBAL" => "/dev/null",
-    "GIT_TERMINAL_PROMPT" => "0"
+    "GIT_TERMINAL_PROMPT" => "0",
+    "SPEC_OPTS" => nil,
+    "RSPEC_OPTS" => nil
   }.freeze
   private_constant :DETERMINISTIC_ENV
 
@@ -49,7 +51,7 @@ module ActiveImpactRegression
 
     def clone(baseline, name)
       destination = File.join(@workspace, "#{@sequence}-#{name}")
-      git(@workspace, "clone", "--quiet", "--no-hardlinks", baseline, destination)
+      git(@workspace, "clone", "--quiet", "--shared", baseline, destination)
       destination
     end
 

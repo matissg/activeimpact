@@ -34,6 +34,7 @@ module ActiveImpact
       def self.snapshot(snapshot, comparison)
         payload("snapshot", {
           analyzer_version: snapshot[:analyzer_version], complete: snapshot[:complete], provenance: snapshot[:provenance],
+          project_roots: snapshot[:project_roots], layout_omissions: rows(snapshot[:layout_omissions] || []),
           totals: snapshot[:totals], reachability: snapshot[:reachability], counts: snapshot[:observation_counts],
           warnings: warning_counts(snapshot[:warnings]),
           comparison: comparison && comparison_fields(comparison.to_h),
@@ -93,8 +94,9 @@ module ActiveImpact
         when Hash then value.transform_values { |item| bounded_strings(item) }
         when Array then value.map { |item| bounded_strings(item) }
         when String
-          return "[absolute path omitted]" if value.start_with?("/", "~/") || value.match?(/\A[A-Za-z]:[\\\/]/)
-          (value.length > STRING_LIMIT) ? "#{value[0, STRING_LIMIT - 1]}…" : value
+          return "[absolute path omitted]" if value.start_with?("/", "~", "\\\\") || value.match?(/\A[A-Za-z]:[\\\/]/)
+          return value if value.bytesize <= STRING_LIMIT
+          "#{value.byteslice(0, STRING_LIMIT - 3).scrub("")}…"
         else value
         end
       end

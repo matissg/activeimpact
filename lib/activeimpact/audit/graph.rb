@@ -7,12 +7,13 @@ module ActiveImpact
       private_constant :EDGE_KINDS
       attr_reader :edges, :incoming, :outgoing
 
-      def initialize(index, historical: {})
+      def initialize(index, historical: {}, changed_paths: nil)
         @index = index
-        @templates = Templates.new(index.files)
+        @changed_paths = changed_paths&.to_set
+        @templates = Templates.new(index.files, layout: index.layout)
         @owners = Hash.new { |hash, key| hash[key] = {} }
         index.files.each do |path, row|
-          row[:constants].each { |name| @owners[name][path] = false } unless Audit.test?(path)
+          row[:constants].each { |name| @owners[name][path] = false } unless Audit.test?(path, layout: index.layout)
         end
         historical.each { |name, paths| paths.each { |path| @owners[name][path] = true unless @owners[name].key?(path) } }
         @edges = build_edges
@@ -22,7 +23,10 @@ module ActiveImpact
 
       def reachable
         seeds = edges.filter_map { |edge| edge[:target] if %i[route scheduled].include?(edge[:kind]) }
-        seeds.concat(@index.files.keys.select { |path| path.start_with?("exe/", "bin/", "config/initializers/") })
+        seeds.concat(@index.files.keys.select do |path|
+          local = @index.layout.local_path(path)
+          local.start_with?("exe/", "bin/", "config/initializers/")
+        end)
         walk(seeds, @outgoing, :target) { |edge| edge[:kind] != :dynamic }
       end
 
@@ -33,8 +37,8 @@ module ActiveImpact
         queue.each do |path|
           ordered_incoming(path).each do |edge|
             source = edge[:source]
+            predecessors[source] ||= edge
             next unless seen.add?(source)
-            predecessors[source] = edge
             queue << source
           end
         end
@@ -87,7 +91,7 @@ module ActiveImpact
       def targets(path, ref)
         return contextual_targets(path, ref) if ref.kind == :contextual
         current = current_path_targets(path, ref)
-        current ? current.to_h { |target| [target, !@index.files.key?(target)] } : constant_owners(ref)
+        current ? current.to_h { |target| [target, !@index.files.key?(target)] } : constant_owners(path, ref)
       end
 
       def current_path_targets(path, ref)
@@ -102,7 +106,7 @@ module ActiveImpact
       end
 
       def contextual_targets(path, ref)
-        matches = constant_owners(ref)
+        matches = constant_owners(path, ref)
         @index.warn(path: path, line: ref.line, kind: :unresolved_constant, message: "unresolved constant #{ref.name}") if matches.empty?
         matches
       end
@@ -113,18 +117,33 @@ module ActiveImpact
         @index.files.key?(feature) ? [feature] : []
       end
 
-      def constant_owners(ref)
+      def constant_owners(path, ref)
         name = ref.name.delete_prefix("::")
         scopes = ref.name.start_with?("::") ? [] : ref.scopes
         loop do
           scopes.each do |scope|
             qualified = "#{scope}::#{name}"
-            return @owners[qualified] if @owners.key?(qualified)
+            return resolve_owners(path, ref, @owners[qualified]) if @owners.key?(qualified)
           end
-          return @owners[name] if @owners.key?(name)
+          return resolve_owners(path, ref, @owners[name]) if @owners.key?(name)
           return {} if !name.include?("::") || %i[dynamic contextual scheduled].include?(ref.kind)
           name = name.rpartition("::").first
         end
+      end
+
+      def resolve_owners(source, ref, owners)
+        roots = owners.keys.map { |path| @index.layout.owner(path) }.uniq
+        return owners if roots.size <= 1
+        if relevant_ambiguity?(source, owners.keys)
+          @index.warn(path: source, line: ref.line, kind: :ambiguous_reference,
+            message: "#{ref.name} has definitions in multiple project roots")
+        end
+        {}
+      end
+
+      def relevant_ambiguity?(source, owners)
+        return true unless @changed_paths
+        @changed_paths.include?(source) || owners.any? { |path| @changed_paths.include?(path) }
       end
     end
   end

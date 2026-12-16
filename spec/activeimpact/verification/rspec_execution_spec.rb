@@ -193,7 +193,7 @@ RSpec.describe "RSpec receipt execution evidence" do
       expect(status).to be_success, output + error
       expect(output).to include("1 example, 0 failures")
       expect(error).to be_empty
-      expect(saved).to include("schema_version" => 2)
+      expect(saved).to include("schema_version" => 4)
       expect(execution).to include("status" => "complete", "complete" => true, "dry_run" => false)
       expect(execution.fetch("targets")).to contain_exactly(
         include("defined" => 1, "started" => 1, "passed" => 1, "failed" => 0, "pending" => 0)
@@ -515,6 +515,25 @@ RSpec.describe "RSpec receipt execution evidence" do
       expect(assessment.dig("evidence", "receipt")).to include(
         "status" => "insufficient", "reason" => "execution_proof_unavailable"
       )
+    end
+  end
+
+  it "accepts inventory gap reasons only in the versioned receipt schema" do
+    price_project
+
+    Dir.mktmpdir("activeimpact-rspec-evidence-") do |directory|
+      path = receipt_path(directory)
+      _output, error, status = verify_receipt(path)
+      expect(status).to be_success, error
+      payload = receipt(path)
+      payload["schema_version"] = 4
+      payload.dig("scope", "recommendation")["reason_codes"] = ["analysis_incomplete", "layout_incomplete", "unmapped_sources", "unsupported_executable"]
+      File.write(path, JSON.generate(payload))
+
+      expect(ActiveImpact::Verification::ReceiptReader.read(path)).to eq(payload)
+      payload["schema_version"] = 3
+      File.write(path, JSON.generate(payload))
+      expect { ActiveImpact::Verification::ReceiptReader.read(path) }.to raise_error(ArgumentError, /Receipt schema/)
     end
   end
 end

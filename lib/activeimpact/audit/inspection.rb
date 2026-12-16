@@ -20,8 +20,8 @@ module ActiveImpact
       {
         schema_version: 1,
         path: path, constants: file[:constants], classification: @classifier.call(path, file),
-        incoming_production_callers: grouped(incoming.reject { |edge| Audit.test?(edge[:source]) }, :source),
-        incoming_test_references: grouped(incoming.select { |edge| Audit.test?(edge[:source]) }, :source),
+        incoming_production_callers: grouped(incoming.reject { |edge| Audit.test?(edge[:source], layout: @index.layout) }, :source),
+        incoming_test_references: grouped(incoming.select { |edge| Audit.test?(edge[:source], layout: @index.layout) }, :source),
         outgoing_dependencies: grouped(outgoing, :target),
         reference_locations: locations(incoming, outgoing), methods: ranked_methods(file),
         discovery: discovery(file), local_uncertainty: uncertainty(path)
@@ -69,7 +69,7 @@ module ActiveImpact
     end
 
     def discovery(file)
-      {file_complete: !file[:incomplete], project_complete: @index.files.values.none? { |row| row[:incomplete] },
+      {file_complete: !file[:incomplete], project_complete: @index.files.values.none? { |row| row[:incomplete] } && @index.layout.omissions.empty?,
        warning_count: @index.warning_details.uniq.size}
     end
 

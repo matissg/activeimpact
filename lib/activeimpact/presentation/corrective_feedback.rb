@@ -4,6 +4,7 @@ require "digest"
 require "json"
 require_relative "../review"
 require_relative "../corrective_feedback_rule"
+require_relative "corrective_feedback_evidence"
 
 module ActiveImpact
   module Presentation
@@ -11,6 +12,7 @@ module ActiveImpact
       def initialize(report, verification: nil)
         @report, @verification = report, verification
         @reference = evidence_reference
+        @evidence = CorrectiveFeedbackEvidence.new(field_reader: method(:field), location_filter: method(:safe_location))
       end
 
       def to_h
@@ -52,8 +54,12 @@ module ActiveImpact
         code = CorrectiveFeedbackRule::ACTION_CODES[field(finding, :code).to_s]
         severity = CorrectiveFeedbackRule::SEVERITY_CODES[field(finding, :severity).to_s]
         return unless code && CorrectiveFeedbackRule::FINDING_CODES.include?(code) && severity
-        action(code, severity, field(finding, :location), CorrectiveFeedbackRule::ACTIONS.fetch(code),
-          CorrectiveFeedbackRule::NEXT_CHECKS.fetch(code))
+        evidence = field(finding, :evidence) || {}
+        instruction = @evidence.instruction(code, evidence) || CorrectiveFeedbackRule::ACTIONS.fetch(code)
+        action(code, severity, field(finding, :location), instruction,
+          CorrectiveFeedbackRule::NEXT_CHECKS.fetch(code), evidence: @evidence.for(code, evidence),
+          evidence_basis: @evidence.basis(field(finding, :evidence_basis)) || "rule_or_scope_assessment",
+          confidence: @evidence.confidence(field(finding, :confidence)) || "medium")
       end
 
       def verification_action
@@ -92,12 +98,13 @@ module ActiveImpact
         CorrectiveFeedbackRule::RECOMMENDATION_CHECKS.fetch(action, :run_required_verification)
       end
 
-      def action(code, severity, location, instruction, next_check)
+      def action(code, severity, location, instruction, next_check, evidence: {}, evidence_basis: "rule_or_scope_assessment", confidence: "medium")
         location = safe_location(location)
         identifier = Digest::SHA256.hexdigest(JSON.generate([code.to_s, wire_location(location), @reference]))[0, 16]
         {id: "ai-#{code}-#{identifier}", reason: code, decision: decision(severity),
          severity: severity, location: location, instruction: instruction,
-         next_check: next_check, evidence_reference: @reference["observed_identity_digest"]}
+         next_check: next_check, evidence_basis: evidence_basis, confidence: confidence,
+         evidence: evidence, evidence_reference: @reference["observed_identity_digest"]}
       end
 
       def decision(severity)
@@ -159,6 +166,8 @@ module ActiveImpact
         {"id" => action[:id], "reason" => action[:reason].to_s, "decision" => action[:decision].to_s,
          "severity" => action[:severity].to_s, "location" => wire_location(action[:location]),
          "instruction" => action[:instruction], "next_check" => action[:next_check].to_s,
+         "evidence_basis" => action[:evidence_basis].to_s, "confidence" => action[:confidence].to_s,
+         "evidence" => action[:evidence],
          "evidence_reference" => action[:evidence_reference]}
       end
 

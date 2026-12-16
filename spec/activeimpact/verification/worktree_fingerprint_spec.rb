@@ -60,6 +60,55 @@ RSpec.describe ActiveImpact::Verification::WorktreeFingerprint do
     expect(fingerprint(project).content_digest).not_to eq(before.content_digest)
   end
 
+  it "binds package-only files and discovers packages added after planning" do
+    write("components/orders/package.yml", "enforce_dependencies: true\n")
+    source = write("components/orders/app/models/price.rb", "class Price; VALUE = 1; end\n")
+    base = commit
+    project = changes(base)
+    before = fingerprint(project)
+    write("components/orders/app/models/price.rb", "class Price; VALUE = 2; end\n")
+    edited = fingerprint(project)
+    expect(edited.identity_digest).not_to eq(before.identity_digest)
+
+    unplanned = write("packs/new/app/models/item.rb", "class Item; end\n")
+    write("packs/new/spec/models/item_spec.rb", "RSpec.describe Item do; end\n")
+    added = fingerprint(project)
+    expect(added.identity_digest).not_to eq(edited.identity_digest)
+    expect(added.content_digest).not_to eq(edited.content_digest)
+    expect(File.exist?(unplanned)).to be(true)
+    expect(File.exist?(source)).to be(true)
+  end
+
+  it "invalidates same-size changes in an unchanged component caller" do
+    fixture = File.expand_path("../../../benchmark/fixtures/components", __dir__)
+    FileUtils.cp_r("#{fixture}/.", @root)
+    base = commit
+    write("app/models/price.rb", "class Price\n  def self.value\n    2\n  end\nend\n")
+    project = changes(base)
+    before = fingerprint(project, targets: ["spec/models/price_spec.rb"])
+    caller = File.join(@root, "components/orders/app/models/price_snapshot.rb")
+    original_size = File.size(caller)
+    File.write(caller, File.read(caller).sub("Price.value", "Price.total"))
+    after = fingerprint(project, targets: ["spec/models/price_spec.rb"])
+
+    expect(File.size(caller)).to eq(original_size)
+    expect(project.paths).to eq(["app/models/price.rb"])
+    expect(after.identity_digest).not_to eq(before.identity_digest)
+    expect(after.head).to eq(base)
+  end
+
+  it "binds a component spec helper to the worktree identity" do
+    write("components/orders/package.yml", "enforce_dependencies: true\n")
+    helper = write("components/orders/spec/spec_helper.rb", "RSpec.configure { |config| config.order = :random }\n")
+    write("components/orders/spec/services/total_spec.rb")
+    base = commit
+    project = changes(base)
+    before = fingerprint(project)
+    File.write(helper, "RSpec.configure { |config| config.order = :defined }\n")
+
+    expect(fingerprint(project).identity_digest).not_to eq(before.identity_digest)
+  end
+
   it "includes ignored local RSpec options and lockfiles" do
     write(".gitignore", ".rspec-local\ncoverage/\n")
     write(".rspec-local", "--tag alpha\n")

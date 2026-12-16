@@ -8,13 +8,13 @@ ActiveImpact traces Ruby and Rails callers and explains which RSpec files to run
 
 ## Quick start
 
-Use Ruby 3.2+ and a Git project. Check [RubyGems versions](https://rubygems.org/gems/activeimpact/versions) for `0.1.0.alpha.5`. If the pin is unavailable, [install the local candidate](docs/contributing.md#install-a-local-candidate). Once listed, add the pin to your Gemfile.
+Use Ruby 3.2+ and a Git project. Check [RubyGems versions](https://rubygems.org/gems/activeimpact/versions) for `0.1.0.alpha.6` before pinning it. If the registry does not list it yet, [install the local candidate](docs/contributing.md#install-a-local-candidate). Once listed, add the pin to your Gemfile.
 
 ```ruby
 source "https://rubygems.org"
 
 group :development, :test do
-  gem "activeimpact", "= 0.1.0.alpha.5", require: false
+  gem "activeimpact", "= 0.1.0.alpha.6", require: false
 end
 ```
 
@@ -64,7 +64,7 @@ $ bundle exec activeimpact verify --base HEAD --impact
 2 examples, 1 failure
 ```
 
-After restoring the price to `1`, both examples pass with `bundle exec rspec`. If automation needs proof that the selected examples ran, [write a receipt and check `evidence`](docs/reviewing-testing.md#verification-receipts). An RSpec filter can skip the cart example and still return success.
+After restoring the price to `1`, both examples pass with `bundle exec rspec`. If automation needs proof that the selected examples ran, [write a receipt and check `evidence`](docs/reviewing-testing.md#verification-receipts). An RSpec filter can skip the cart example and still return success. For offline, untrusted CI artifacts, see the [CI evidence guide](docs/ci-evidence.md).
 
 ## Choose a command
 
@@ -87,10 +87,11 @@ Review warnings, unsupported and unmapped paths, and the recommendation before c
 
 ## Guides
 
-The gem includes the [guide index](docs/README.md) and these alpha.5 guides.
+The gem includes the [guide index](docs/README.md) and these alpha.6 candidate guides.
 
 - [Getting started and upgrading](docs/getting-started.md)
 - [Reviewing and testing changes](docs/reviewing-testing.md)
+- [Offline CI evidence](docs/ci-evidence.md)
 - [Agents and CI](docs/agents-ci.md)
 - [Architecture and reference](docs/architecture-reference.md)
 - [Contributing](docs/contributing.md)

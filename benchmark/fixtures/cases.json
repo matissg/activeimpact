@@ -183,5 +183,33 @@
     "expected_failures": ["spec/support/shared_examples.rb|Invoices routes invoices to the show action"],
     "relevant_specs": ["spec/requests/invoices_spec.rb"],
     "expected_action": "full_suite"
+  },
+  {
+    "name": "component-service-direct",
+    "fixture": "components",
+    "suite_manifest": "components",
+    "root": ".",
+    "risk": "normal",
+    "writes": {
+      "components/orders/app/services/total.rb": "# frozen_string_literal: true\n\nrequire_relative \"../models/price_snapshot\"\n\nclass Total\n  def self.value\n    3 * PriceSnapshot.value\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["components/orders/spec/services/total_spec.rb|Total totals two items"],
+    "relevant_specs": ["components/orders/spec/services/total_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "shared-root-model-component-caller",
+    "fixture": "components",
+    "suite_manifest": "components",
+    "root": ".",
+    "risk": "high",
+    "writes": {
+      "app/models/price.rb": "# frozen_string_literal: true\n\nclass Price\n  def self.value\n    2\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["components/orders/spec/services/total_spec.rb|Total totals two items"],
+    "relevant_specs": ["spec/models/price_spec.rb", "components/orders/spec/services/total_spec.rb"],
+    "expected_action": "selected_targets"
   }
 ]

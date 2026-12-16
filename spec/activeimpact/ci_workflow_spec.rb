@@ -71,6 +71,20 @@ RSpec.describe "GitHub Actions pull request workflow" do
     expect(unavailable).to include("Review tool unavailable (exit 127)")
   end
 
+  it "accepts known incomplete-scope reasons and rejects unknown reason codes" do
+    report = JSON.parse(review_report("review_required", 2))
+    report["complete"] = false
+    report["recommendation"] = {"action" => "manual_review",
+      "reason_codes" => %w[analysis_incomplete layout_incomplete unmapped_sources unsupported_executable]}
+    accepted, _, accepted_status = run_review_step(JSON.generate(report), 2)
+    report["recommendation"]["reason_codes"] = ["run-shell"]
+    rejected, _, rejected_status = run_review_step(JSON.generate(report), 2)
+
+    expect(accepted_status).to be_success, accepted
+    expect(rejected_status).not_to be_success
+    expect(rejected).to include("could not validate the trusted review report")
+  end
+
   def review_report(result, status)
     blocker = status == 3
     finding = {

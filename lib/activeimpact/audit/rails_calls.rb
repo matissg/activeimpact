@@ -7,12 +7,18 @@ module ActiveImpact
     class RailsCalls
       include Routes
 
-      def initialize(path, references, warnings)
+      def initialize(path, references, warnings, layout: nil)
         @path = path
+        @local_path = layout ? layout.local_path(path) : path
+        @prefix = if layout && layout.owner(path) != "."
+          "#{layout.owner(path)}/"
+        else
+          ""
+        end
         @references = references
         @warnings = warnings
         @scope = ""
-        @routing = path == "config/routes.rb" || path.start_with?("config/routes/")
+        @routing = @local_path == "config/routes.rb" || @local_path.start_with?("config/routes/")
       end
 
       def record(node)
@@ -64,13 +70,13 @@ module ActiveImpact
         elsif option(node, "template") || option(node, "action")
           add(node, :template, keyword(node, "template") || keyword(node, "action"))
         elsif (target = literal(node.arguments&.arguments&.first))
-          kind = @path.start_with?("app/controllers/", "app/mailers/") ? :template : :partial
+          kind = @local_path.start_with?("app/controllers/", "app/mailers/") ? :template : :partial
           add(node, kind, target)
         end
       end
 
       def layout(node, value)
-        return unless value.is_a?(Prism::StringNode) && @path.start_with?("app/controllers/", "app/mailers/")
+        return unless value.is_a?(Prism::StringNode) && @local_path.start_with?("app/controllers/", "app/mailers/")
         add(node, :layout, "layouts/#{value.unescaped}")
       end
 

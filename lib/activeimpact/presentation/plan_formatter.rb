@@ -20,7 +20,8 @@ module ActiveImpact
       def initialize(changes:, plan:, impact:, verification_scope:, command: "impact", format: "text", json: false, verbose: false, explain: false, summary: false)
         @changes, @plan, @impact, @scope = changes, plan, impact, verification_scope.to_h
         @command = command
-        @recommendation = plan.recommendation(@scope)
+        analysis_complete = !impact.key?(:affected) || impact[:complete]
+        @recommendation = plan.recommendation(@scope, analysis_complete: analysis_complete)
         @explanation = PlanExplanation.new(plan)
         @format, @json, @verbose, @explain, @summary = format, json, verbose, explain, summary
         @warning_summary = WarningSummary.new(changes: changes, impact: impact)
@@ -40,7 +41,8 @@ module ActiveImpact
       end
 
       def payload
-        {base: @changes.base, changed: @changes.paths}.merge(@plan.to_h).merge(@impact)
+        {base: @changes.base, changed: @changes.paths, **@plan.layout.to_h,
+         layout_omissions: @plan.layout.omissions}.merge(@plan.to_h).merge(@impact)
           .merge(verification_scope: @scope, warning_scope: @warnings, recommendation: @recommendation)
       end
 
@@ -91,7 +93,7 @@ module ActiveImpact
       end
 
       def input_lines
-        ["Unmapped sources: #{@plan.unmapped.size} · unsupported inputs: #{@plan.unsupported.size} · excluded inputs: #{@plan.exclusions.size}",
+        ["Unmapped sources: #{@plan.unmapped.size} · unsupported inputs: #{@plan.unsupported.size} · unassessed executables: #{@plan.unassessed_paths.size} · excluded inputs: #{@plan.exclusions.size}",
           "Warnings: #{@warnings[:relevant].size} relevant · #{@warnings[:global].size} global · #{@warnings[:other_count]} other"]
       end
 
@@ -103,7 +105,7 @@ module ActiveImpact
       end
 
       def limitation_lines
-        all = (@scope[:limitations] + @impact.fetch(:limitations, [])).uniq
+        all = (@scope[:limitations] + @impact.fetch(:limitations, []) + @plan.layout.omissions).uniq
         shown = @verbose ? all : all.first(3)
         lines = shown.map { |message| "Scope limitation · #{message}" }
         lines << "#{all.size - shown.size} more limitations; use --verbose or --json for all." if shown.size < all.size
@@ -156,10 +158,11 @@ module ActiveImpact
           reasons = []
           reasons << "Shared setup files changed; see the listed setup reasons." if codes.include?("shared_setup")
           reasons << "Selection reaches at least 80% with 20 or more eligible spec files." if codes.include?("near_full")
+          reasons << "Caller analysis has a relevant unresolved reference; review the reported location." if codes.include?("analysis_incomplete")
           execution = (@command == "verify") ? " The selected targets below do not constitute that full run." : ""
           ["Run the full RSpec suite.", *reasons].join(" ") + execution
         when "manual_review"
-          "Review unmapped and unsupported paths before deciding what to run."
+          "Review the listed inventory gaps and unsupported executable paths before relying on selected specs."
         when "selected_targets"
           (@command == "verify") ? "Review this static plan; verification continues below." : "Review the selected specs and test other affected behavior as needed."
         end

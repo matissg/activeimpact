@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.alpha.6 (local candidate; registry availability unconfirmed)
+
+- Discover marked component, engine, package and nested Rails roots, preserve root-relative file identity, and follow statically resolved callers across supported roots.
+- Keep missing roots, unmapped sources and uncertain ownership visible in review and verification evidence; bind receipts to the expanded inventory.
+- Import bounded offline provider status, JUnit XML and SimpleCov resultset evidence without authenticating local artifacts or changing the trusted-host boundary.
+- Compare previous and current definition sizes and give proportionate advice for added lines, existing debt, improvements and changed limits.
+- Add evidence basis and confidence to review findings, retain blockers and scope gaps in summaries, and bound corrective feedback by encoded bytes.
+
 ## 0.1.0.alpha.5 (unreleased)
 
 - Direct Ruby importers must switch `activeimpact/commands/` to `activeimpact/command/` and `ActiveImpact::Commands` to `ActiveImpact::Command` for audit, inspect and snapshot. CLI names are unchanged.

@@ -225,7 +225,21 @@ RSpec.describe "Project verification" do
       hash_including("path" => "spec/other setup.rb", "kind" => "rspec_require", "reason" => a_string_including("missing"))
     )
     expect(scope.fetch("limitations")).to be_empty
-    expect(result.fetch("recommendation")).to eq("action" => "full_suite", "reason_codes" => %w[shared_setup no_targets])
+    expect(result.fetch("recommendation")).to eq("action" => "full_suite",
+      "reason_codes" => %w[shared_setup unmapped_sources no_targets])
+  end
+
+  it "recommends the full suite when a component spec helper changes" do
+    helper = "components/orders/spec/spec_helper.rb"
+    write("components/orders/spec/services/total_spec.rb")
+    write(helper, "RSpec.configure { |config| config.order = :random }\n")
+    commit
+    write(helper, "RSpec.configure { |config| config.order = :defined }\n")
+
+    result = plan
+
+    expect(result.dig("recommendation", "action")).to eq("full_suite")
+    expect(result.dig("recommendation", "reason_codes")).to include("shared_setup")
   end
 
   it "distinguishes stale and updated require options after a rename" do
@@ -348,7 +362,7 @@ RSpec.describe "Project verification" do
       executable("bin/prepare", "echo prepared >> steps; rm #{path}; ln -s #{outside}/external_spec.rb #{path}")
       output, error, status = verify("--prepare", "bin/prepare")
       expect(status).not_to be_success
-      expect(output).to include("Recommendation: Review this static plan; verification continues below.")
+      expect(output).to include("Recommendation: Review the listed inventory gaps and unsupported executable paths before relying on selected specs.")
       expect(error).to include("no longer point to regular project spec files", path)
       expect(steps).to eq(["prepared"])
     end

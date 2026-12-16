@@ -3,6 +3,7 @@
 require "json"
 require "open3"
 require "rbconfig"
+require_relative "../support/repository"
 
 RSpec.describe "CI impact summary validation" do
   let(:summary) do
@@ -56,5 +57,52 @@ RSpec.describe "CI impact summary validation" do
     expect(count_status).not_to be_success
     expect(scope_status).not_to be_success
     expect(base_status).not_to be_success
+  end
+
+  context "with checkout CLI output" do
+    include_context "a Git project"
+
+    def impact
+      output, error, status = cli("impact", "--base", "HEAD", "--explain", "--json", "--summary")
+      expect(status).to be_success, error
+      output
+    end
+
+    it "keeps executable gaps visible while allowing the mandatory suite" do
+      write("lib/item.rb", "class Item; end")
+      write("spec/item_spec.rb")
+      expect(validate(impact).last).to be_success
+      write("tools/private-path.rb", "puts :example")
+      raw = impact
+      expect(JSON.parse(raw)).to include("complete" => false, "warning_count" => 0)
+      output, error, status = validate(raw)
+      expect(status).to be_success, error
+      expect(output).to include("incomplete", "1 unassessed", "manual review", "full suite")
+      expect(output).not_to include("private-path")
+      write("lib/broken.rb", "class Broken")
+      expect(validate(impact).last).not_to be_success
+    end
+
+    it "rejects unexplained, contradictory or mixed gaps" do
+      write("scripts/report.rb")
+      report = JSON.parse(impact)
+      expect(validate(JSON.generate(report)).last).to be_success
+      invalid = [
+        {"complete" => true}, {"index_complete" => false}, {"warning_count" => 1},
+        {"layout_omissions" => {"total" => 1}}, {"unmapped" => {"total" => 1}},
+        {"unassessed_paths" => nil}, {"unsupported" => {"total" => 0}},
+        {"unassessed_paths" => report["unassessed_paths"].merge("examples" => ["missing.rb"])},
+        {"warning_scope" => report["warning_scope"].merge("other_count" => 1)},
+        {"verification_scope" => report["verification_scope"].merge("limitations" => {
+          "total" => 1, "omitted" => 0, "examples" => [nil]
+        })},
+        {"recommendation" => report["recommendation"].merge("action" => "selected_targets")},
+        {"recommendation" => report["recommendation"].merge("reason_codes" => ["run-shell"])},
+        {"recommendation" => report["recommendation"].merge("reason_codes" => ["analysis_incomplete"])}
+      ]
+      invalid.each do |change|
+        expect(validate(JSON.generate(report.merge(change))).last).not_to be_success, change.inspect
+      end
+    end
   end
 end

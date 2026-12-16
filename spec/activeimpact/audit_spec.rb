@@ -325,7 +325,7 @@ RSpec.describe "Project audit" do
     expect(comparison.fetch("totals").fetch("methods")).to include("delta" => 1)
     service_observation = comparison.fetch("observations").find { |item| item.fetch("group") == "app/services" }
     expect(service_observation.fetch("signals")).to include(
-      "maximum method decisions changed by 1 from app/services/submit.rb:2 (Submit#call) to app/services/submit.rb:2 (Submit#call)",
+      "matched method app/services/submit.rb:2 (Submit#call) decisions changed from 0 to 1 (+1)",
       "added 2 cross-group dependencies"
     )
     expect(File.exist?(submit)).to be(true)
