@@ -240,5 +240,70 @@
     "expected_failures": ["components/orders/spec/services/total_spec.rb|Total totals two items"],
     "relevant_specs": ["spec/models/price_spec.rb", "components/orders/spec/services/total_spec.rb"],
     "expected_action": "selected_targets"
+  },
+  {
+    "name": "misleading-constant-prefix",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "normal",
+    "writes": {
+      "lib/atlas/beacon.rb": "# frozen_string_literal: true\n\nmodule Atlas\n  class Beacon\n    def self.status = :new\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": [
+      "spec/lib/atlas/beacon_spec.rb|Atlas::Beacon returns the original status",
+      "spec/lib/atlas/client_spec.rb|Atlas::Client follows the beacon"
+    ],
+    "relevant_specs": ["spec/lib/atlas/beacon_spec.rb", "spec/lib/atlas/client_spec.rb"],
+    "expected_action": "manual_review"
+  },
+  {
+    "name": "nested-prefix-heldout",
+    "fixture": "nested",
+    "root": "apps/admin",
+    "risk": "normal",
+    "writes": {
+      "lib/polaris/signal.rb": "# frozen_string_literal: true\n\nmodule Polaris\n  class Signal\n    def self.status = :new\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": [
+      "spec/lib/polaris/signal_spec.rb|Polaris::Signal returns the original status",
+      "spec/lib/polaris/relay_spec.rb|Polaris::Relay follows the signal"
+    ],
+    "relevant_specs": ["spec/lib/polaris/signal_spec.rb", "spec/lib/polaris/relay_spec.rb"],
+    "expected_action": "manual_review"
+  },
+  {
+    "name": "high-fanout-shared-owner",
+    "fixture": "ruby",
+    "root": ".",
+    "risk": "high",
+    "writes": {
+      "lib/fanout/record.rb": "# frozen_string_literal: true\n\nmodule Fanout\n  class Record\n    def self.value = :new\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": [
+      "spec/lib/fanout/record_spec.rb|Fanout::Record returns the original shared value",
+      "spec/lib/fanout/client_01_spec.rb|Fanout::Client01 returns the original shared value",
+      "spec/lib/fanout/client_02_spec.rb|Fanout::Client02 returns the original shared value",
+      "spec/lib/fanout/client_03_spec.rb|Fanout::Client03 returns the original shared value",
+      "spec/lib/fanout/client_04_spec.rb|Fanout::Client04 returns the original shared value",
+      "spec/lib/fanout/client_05_spec.rb|Fanout::Client05 returns the original shared value",
+      "spec/lib/fanout/client_06_spec.rb|Fanout::Client06 returns the original shared value",
+      "spec/lib/fanout/client_07_spec.rb|Fanout::Client07 returns the original shared value",
+      "spec/lib/fanout/client_08_spec.rb|Fanout::Client08 returns the original shared value"
+    ],
+    "relevant_specs": [
+      "spec/lib/fanout/record_spec.rb",
+      "spec/lib/fanout/client_01_spec.rb",
+      "spec/lib/fanout/client_02_spec.rb",
+      "spec/lib/fanout/client_03_spec.rb",
+      "spec/lib/fanout/client_04_spec.rb",
+      "spec/lib/fanout/client_05_spec.rb",
+      "spec/lib/fanout/client_06_spec.rb",
+      "spec/lib/fanout/client_07_spec.rb",
+      "spec/lib/fanout/client_08_spec.rb"
+    ],
+    "expected_action": "selected_targets"
   }
 ]

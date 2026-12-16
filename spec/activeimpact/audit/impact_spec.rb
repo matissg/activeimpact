@@ -92,6 +92,70 @@ RSpec.describe "Change impact" do
     expect(impact.fetch("targets")).to eq(["spec/reports_spec.rb"])
   end
 
+  it "does not assign a missing nested constant to a prefix owner and escalates the uncertainty" do
+    source = "module Atlas; class Beacon; def self.status = :old; end; end\n"
+    write("lib/atlas/beacon.rb", source)
+    write("lib/atlas/client.rb", <<~SOURCE)
+      require_relative "beacon"
+      module Atlas
+        class Client
+          def self.status
+            Beacon.status
+          end
+        end
+      end
+    SOURCE
+    write("spec/lib/atlas/beacon_spec.rb", <<~SOURCE)
+      require_relative "../../../lib/atlas/beacon"
+      RSpec.describe Atlas::Beacon do
+        it("returns the original status") { expect(described_class.status).to eq(:old) }
+      end
+    SOURCE
+    write("spec/lib/atlas/client_spec.rb", <<~SOURCE)
+      require_relative "../../../lib/atlas/client"
+      RSpec.describe Atlas::Client do
+        it("follows the beacon") { expect(described_class.status).to eq(:old) }
+      end
+    SOURCE
+    write("spec/lib/atlas/missing_beacon_spec.rb", <<~SOURCE)
+      module Atlas
+        class Beacon; end
+      end
+      RSpec.describe "a missing nested constant" do
+        it("remains undefined") { expect { Atlas::Beacon::Unknown }.to raise_error(NameError) }
+      end
+    SOURCE
+    base = commit
+    write("lib/atlas/beacon.rb", source.sub(":old", ":new"))
+
+    result = impact
+
+    expect(result.fetch("targets")).to contain_exactly(
+      "spec/lib/atlas/beacon_spec.rb", "spec/lib/atlas/client_spec.rb"
+    )
+    expect(result.fetch("edges")).to include(hash_including(
+      "source" => "lib/atlas/client.rb", "target" => "lib/atlas/beacon.rb", "kind" => "require_relative"
+    ))
+    expect(result.fetch("complete")).to be(false)
+    expect(result.fetch("recommendation")).to include(
+      "action" => "manual_review", "reason_codes" => include("analysis_incomplete")
+    )
+    expect(result.fetch("edges")).not_to include(hash_including(
+      "source" => "spec/lib/atlas/missing_beacon_spec.rb", "target" => "lib/atlas/beacon.rb", "kind" => "constant"
+    ))
+    expect(result.fetch("warning_details")).to include(hash_including(
+      "path" => "spec/lib/atlas/missing_beacon_spec.rb", "kind" => "unresolved_constant_prefix"
+    ))
+
+    output, error, status = cli("review", "--base", base, "--json")
+    review = JSON.parse(output)
+    expect(status.exitstatus).to eq(2), error
+    expect(review.fetch("findings")).to include(hash_including(
+      "code" => "analysis_incomplete",
+      "location" => hash_including("path" => "spec/lib/atlas/missing_beacon_spec.rb")
+    ))
+  end
+
   it "explains direct and indirect specs with one shortest path through a cyclic caller graph" do
     write("config/routes.rb", "namespace :admin do\n  resources :orders\nend\n")
     controller = write("app/controllers/admin/orders_controller.rb", <<~SOURCE)
