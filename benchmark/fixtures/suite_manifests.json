@@ -1,4 +1,16 @@
 {
+  "cache": {
+    "spec_paths": [
+      "spec/lib/cache/ttl_spec.rb",
+      "spec/lib/lease_spec.rb",
+      "spec/lib/label_spec.rb"
+    ],
+    "examples": [
+      {"path": "spec/lib/cache/ttl_spec.rb", "description": "Cache::Ttl is positive"},
+      {"path": "spec/lib/lease_spec.rb", "description": "Lease lasts thirty seconds"},
+      {"path": "spec/lib/label_spec.rb", "description": "Label has text"}
+    ]
+  },
   "components": {
     "spec_paths": [
       "spec/models/price_spec.rb",

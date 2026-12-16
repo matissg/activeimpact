@@ -8,7 +8,6 @@ module ActiveImpact
   class ProjectLayoutDiscovery
     CONTAINERS = %w[components engines packages packs].freeze
     ROOT_MARKERS = %w[app lib spec test config db].freeze
-    IGNORED = %w[.git vendor tmp log coverage cache node_modules dist build .bundle fixtures].freeze
     MAX_ROOTS = 128
     MAX_PATHS = 50_000
     MAX_DEPTH = 5
@@ -47,9 +46,9 @@ module ActiveImpact
 
     def scan_children(parent, depth, paths, pending)
       Dir.each_child(File.join(@root, parent)) do |name|
-        next if ignored?(name)
-        break if @visited_paths >= MAX_PATHS
         path = parent.empty? ? name : File.join(parent, name)
+        next if ProjectFiles.ignored_directory?(path)
+        break if @visited_paths >= MAX_PATHS
         @visited_paths += 1
         stat = File.lstat(File.join(@root, path))
         pending << [path, depth + 1] if stat.directory? && depth < MAX_DEPTH
@@ -109,11 +108,7 @@ module ActiveImpact
     end
 
     def ignored_root?(path)
-      path.split("/").any? { |part| ignored?(part) }
-    end
-
-    def ignored?(name)
-      name.start_with?(".") || IGNORED.include?(name)
+      ProjectFiles.ignored_path?(path)
     end
 
     def reject_expansion!

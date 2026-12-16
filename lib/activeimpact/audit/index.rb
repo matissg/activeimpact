@@ -76,11 +76,11 @@ module ActiveImpact
         paths = SOURCE_DIRECTORIES.flat_map do |dir|
           base = (project == ".") ? dir : "#{project}/#{dir}"
           excluded = EXCLUDED.map { |path| (project == ".") ? path : "#{project}/#{path}" }
-          ProjectFiles.glob(@root, base, "**/*.{rb,rake,erb,haml,slim}", exclude: excluded)
+          ProjectFiles.glob(@root, base, "**/*.{rb,rake,erb,haml,slim}", exclude: excluded, project_root: project)
         end
         %w[bin exe].each do |dir|
           base = (project == ".") ? dir : "#{project}/#{dir}"
-          paths.concat(ProjectFiles.glob(@root, base, "**/*"))
+          paths.concat(ProjectFiles.glob(@root, base, "**/*", project_root: project))
         end
         recurring = (project == ".") ? "config/recurring.yml" : "#{project}/config/recurring.yml"
         paths << recurring if ProjectFiles.file?(@root, recurring)

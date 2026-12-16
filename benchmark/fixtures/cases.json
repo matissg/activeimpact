@@ -11,6 +11,35 @@
     "expected_action": "manual_review"
   },
   {
+    "name": "cache-mixed-failure",
+    "fixture": "cache",
+    "suite_manifest": "cache",
+    "root": ".",
+    "risk": "high",
+    "writes": {
+      "spec/lib/cache/ttl_spec.rb": "# frozen_string_literal: true\n\nrequire_relative \"../../../lib/cache/ttl\"\n\nRSpec.describe Cache::Ttl do\n  it(\"is positive\") { expect(described_class.seconds).to eq(31) }\nend\n",
+      "lib/label.rb": "# frozen_string_literal: true\n\nclass Label\n  def self.text = \"ready\"\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/lib/cache/ttl_spec.rb|Cache::Ttl is positive"],
+    "relevant_specs": ["spec/lib/cache/ttl_spec.rb", "spec/lib/label_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
+    "name": "cache-indirect-failure",
+    "fixture": "cache",
+    "suite_manifest": "cache",
+    "root": ".",
+    "risk": "normal",
+    "writes": {
+      "lib/cache/ttl.rb": "# frozen_string_literal: true\n\nmodule Cache\n  class Ttl\n    def self.seconds = 31\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/lib/lease_spec.rb|Lease lasts thirty seconds"],
+    "relevant_specs": ["spec/lib/cache/ttl_spec.rb", "spec/lib/lease_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
     "name": "clean-behavior-preserving-edit",
     "fixture": "ruby",
     "root": ".",

@@ -4,6 +4,9 @@ module ActiveImpact
   module ProjectFiles
     INPUT_DIRECTORIES = %w[app lib config db spec test bin exe].freeze
     IGNORED_DIRECTORIES = %w[vendor tmp log coverage cache node_modules dist build .bundle fixtures].freeze
+    SOURCE_NAMESPACES = %w[app lib spec test].freeze
+    NAMESPACE_COLLISIONS = %w[build cache log].freeze
+    private_constant :SOURCE_NAMESPACES, :NAMESPACE_COLLISIONS
     OPTIONAL_INPUTS = %w[.activeimpact.yml .rspec-local].freeze
     ROOT_INPUTS = %w[.rspec .rspec-local .activeimpact.yml .ruby-version .tool-versions .gitignore .standard.yml .rubocop.yml
       .simplecov Gemfile Gemfile.lock Rakefile package.json .bundle/config].freeze
@@ -27,7 +30,7 @@ module ActiveImpact
 
     # Dir.glob silently skips unreadable directories. Let traversal errors reach
     # the caller so partial trees cannot look like complete results.
-    def self.glob(root, directory, pattern, exclude: [])
+    def self.glob(root, directory, pattern, exclude: [], project_root: ".")
       return [] unless directory == "." || directory?(File.join(root, directory))
       pending = [(directory == ".") ? "" : directory]
       files = []
@@ -37,12 +40,27 @@ module ActiveImpact
           next if name.start_with?(".")
           path = parent.empty? ? name : File.join(parent, name)
           stat = File.lstat(File.join(root, path))
-          pending << path if stat.directory? && !exclude.include?("#{path}/") &&
-            !IGNORED_DIRECTORIES.include?(name)
+          pending << path if stat.directory? && !exclude.include?("#{path}/") && !ignored_directory?(path, project_root:)
           files << path if stat.file? && File.fnmatch?(pattern, path, File::FNM_PATHNAME | File::FNM_EXTGLOB)
         end
       end
       files.sort
+    end
+
+    def self.ignored_directory?(path, project_root: ".")
+      local = local_path(path, project_root)
+      name = File.basename(local)
+      return true if name.start_with?(".")
+      return false unless IGNORED_DIRECTORIES.include?(name)
+      return false if NAMESPACE_COLLISIONS.include?(name) &&
+        File.dirname(local).split("/").any? { |part| SOURCE_NAMESPACES.include?(part) }
+      true
+    end
+
+    def self.ignored_path?(path, project_root: ".")
+      parts = local_path(path, project_root).split("/")
+      return true if parts.any? { |part| part.start_with?(".") }
+      parts.each_index.any? { |index| ignored_directory?(parts[0..index].join("/")) }
     end
 
     def self.directory?(file)
@@ -65,5 +83,10 @@ module ActiveImpact
         File.symlink?(root)
       end
     end
+
+    def self.local_path(path, project_root)
+      (project_root == ".") ? path : path.delete_prefix("#{project_root}/")
+    end
+    private_class_method :local_path
   end
 end
