@@ -16,7 +16,7 @@ RSpec.describe ActiveImpactRegression::ScenarioWorkspace do
     end
   end
 
-  it "runs the weak direct spec as part of the six example baseline" do
+  it "runs the weak direct spec as part of the eighteen example baseline" do
     Dir.mktmpdir("activeimpact-workspace-spec-") do |workspace|
       subject = described_class.new(repository_root: Dir.pwd, workspace: workspace, sequence: 1)
       scenario = {
@@ -30,7 +30,7 @@ RSpec.describe ActiveImpactRegression::ScenarioWorkspace do
         "--format", "json", "--out", report, chdir: selected)
 
       expect(status).to be_success, stderr
-      expect(JSON.parse(File.read(report)).dig("summary", "example_count")).to eq(6)
+      expect(JSON.parse(File.read(report)).dig("summary", "example_count")).to eq(18)
     end
   end
 end
