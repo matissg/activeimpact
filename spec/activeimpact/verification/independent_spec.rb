@@ -12,7 +12,11 @@ RSpec.describe "Independent bundle verification" do
     Dir.mktmpdir do |dir|
       @record = File.join(dir, "bundle")
       @receipt = File.join(dir, "receipt.json")
-      Bundler.with_unbundled_env { example.run }
+      gem_home = Gem.dir
+      Bundler.with_unbundled_env do
+        ENV["GEM_HOME"] = gem_home
+        example.run
+      end
     end
   end
 
