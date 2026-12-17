@@ -60,13 +60,23 @@ module ActiveImpact
 
     def included_constant_candidates(owner, suffix)
       mixins = @mixins.fetch(owner, [])
-      return [{}, {}] unless mixins.one?
+      return [{}, {}] if mixins.empty?
       local_head = "#{owner}::#{suffix.partition("::").first}"
       return [@index.namespaces[local_head], {}] if @index.namespaces.key?(local_head)
 
+      return [possible_mixin_paths(mixins, suffix), {}] unless mixins.one?
       name = qualified_name(mixins.first)
       mixin = @index.namespaces.fetch(name, {}).merge(@owners.fetch(name, {}))
       [mixin, @owners.fetch("#{name}::#{suffix}", {})]
+    end
+
+    def possible_mixin_paths(mixins, suffix)
+      mixins.each_with_object({}) do |ref, paths|
+        name = qualified_name(ref)
+        paths.merge!(@index.namespaces.fetch(name, {}))
+        paths.merge!(@owners.fetch(name, {}))
+        paths.merge!(@owners.fetch("#{name}::#{suffix}", {}))
+      end
     end
 
     def qualified_name(ref)

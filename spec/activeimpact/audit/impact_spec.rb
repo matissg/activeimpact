@@ -266,6 +266,80 @@ RSpec.describe "Change impact" do
     end
   end
 
+  ["include ::Local::Defaults\n    include ::Logging", "include ::Logging\n    include Defaults"].each do |includes|
+    it "escalates a changed namespace-only provider with multiple includes (#{includes.lines.first.strip})" do
+      defaults = "module Local; module Defaults; class Settings; LIMIT = 9; end; end; end\n"
+      write("lib/defaults.rb", defaults)
+      write("lib/logging.rb", "module Logging; def log_label = :policy; end\n")
+      write("lib/unrelated.rb", "class Unrelated; VALUE = 1; end\n")
+      write("lib/policy.rb", "module Local; class Policy; #{includes}; end; end\n")
+      write("lib/reader.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+      write("lib/absolute.rb", "class Policy; LIMIT = 7; end; module Local; class Absolute; def self.limit = ::Policy::LIMIT; end; end\n")
+      write("spec/lib/defaults_spec.rb", 'RSpec.describe Local::Defaults::Settings do; it("is positive") { expect(described_class::LIMIT).to be_positive }; end')
+      write("spec/lib/reader_spec.rb", 'RSpec.describe Local::Reader do; it("reads the included limit") { expect(described_class.limit).to eq(9) }; end')
+      write("spec/lib/absolute_spec.rb", 'RSpec.describe Local::Absolute do; it("reads the global limit") { expect(described_class.limit).to eq(7) }; end')
+      write("spec/lib/unrelated_spec.rb", 'RSpec.describe Unrelated do; it("has a value") { expect(described_class::VALUE).to be_positive }; end')
+      write("spec/spec_helper.rb", %w[absolute logging defaults policy reader unrelated].map { |name| "require_relative '../lib/#{name}'\n" }.join)
+      write(".rspec", "--require spec_helper\n")
+      base = commit
+      write("lib/defaults.rb", defaults.sub("= 9", "= 10"))
+
+      result = impact("--base", base)
+      expect(result).to include("complete" => false, "targets" => ["spec/lib/defaults_spec.rb"])
+      expect(result.fetch("recommendation")).to include("action" => "manual_review", "reason_codes" => include("analysis_incomplete"))
+      expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/reader.rb",
+        "kind" => "unresolved_constant_prefix"))
+
+      Dir.mktmpdir do |dir|
+        options = ["--base", base, "--impact", "--receipt", File.join(dir, "run.json")]
+        _, error, status = cli("verify", *options)
+        expect(status).to be_success, error
+        output, error, status = cli("evidence", *options, "--json")
+        expect(status.exitstatus).to eq(2), error
+        expect(JSON.parse(output)).to include("status" => "review_required")
+      end
+
+      write("lib/defaults.rb", defaults)
+      write("lib/unrelated.rb", "class Unrelated; VALUE = 2; end\n")
+      safe = impact("--base", base)
+      expect(safe.fetch("complete")).to be(true)
+      expect(safe.dig("recommendation", "action")).to eq("selected_targets")
+      expect(safe.fetch("warning_details")).not_to include(hash_including("path" => "lib/reader.rb"))
+      Dir.mktmpdir do |dir|
+        options = ["--base", base, "--impact", "--receipt", File.join(dir, "safe.json")]
+        _, error, status = cli("verify", *options)
+        expect(status).to be_success, error
+        output, error, status = cli("evidence", *options, "--json")
+        expect(status).to be_success, error
+        expect(JSON.parse(output)).to include("status" => "satisfied")
+      end
+    end
+  end
+
+  it "keeps an ambiguous competing include relevant without bypassing a local shadow" do
+    defaults = "module Local; module Defaults; class Settings; LIMIT = 9; end; end; end\n"
+    write("lib/defaults.rb", defaults)
+    write("lib/competing.rb", "module Competing; class Settings; LIMIT = 8; end; end\n")
+    write("lib/policy.rb", "module Local; class Policy; include ::Competing; include Defaults; end; end\n")
+    write("lib/reader.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+    write("spec/lib/defaults_spec.rb", "Local::Defaults::Settings::LIMIT\n")
+    write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
+    base = commit
+    write("lib/defaults.rb", defaults.sub("= 9", "= 10"))
+
+    result = impact("--base", base)
+    expect(result).to include("complete" => false, "targets" => ["spec/lib/defaults_spec.rb"])
+    expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/reader.rb",
+      "kind" => "unresolved_constant_prefix"))
+
+    write("lib/override.rb", "class Local::Policy; class Settings; LIMIT = 11; end; end\n")
+    base = commit
+    write("lib/defaults.rb", defaults.sub("= 9", "= 12"))
+    result = impact("--base", base)
+    expect(result).to include("complete" => true, "targets" => ["spec/lib/defaults_spec.rb"])
+    expect(result.fetch("warning_details")).not_to include(hash_including("path" => "lib/reader.rb"))
+  end
+
   it "uses the deepest indexed owner and scopes unresolved inherited references to affected paths" do
     write("lib/policy.rb", "module Local; module Policy; class Settings; end; end; end\n")
     write("lib/value.rb", "module Values; LIMIT = 9; end\n")
