@@ -15,20 +15,14 @@ module ActiveImpact
     end
 
     def targets(path, ref)
-      name = ref.name.delete_prefix("::")
-      scopes = ref.name.start_with?("::") ? [] : ref.scopes
-      scopes.each do |scope|
-        qualified = "#{scope}::#{name}"
-        return resolve_owners(path, ref, @owners[qualified]) if @owners.key?(qualified)
-        owners = lexical_constant_owners(path, ref, scope, name)
-        return owners if owners
-      end
+      name = qualified_name(ref)
       return resolve_owners(path, ref, @owners[name]) if @owners.key?(name)
-      return {} if %i[dynamic contextual scheduled].include?(ref.kind)
+      scope_length = name.length - ref.name.delete_prefix("::").length
+      return {} if scope_length.zero? && %i[dynamic contextual scheduled].include?(ref.kind)
 
-      owners = prefix_owners(name, scopes)
-      @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: owners.keys.sort} if owners.any?
-      {}
+      prefixes = constant_prefixes(name, scope_length)
+      return {} if prefixes.empty?
+      resolve_nested(path, ref, name, prefixes, lexical: scope_length.positive?)
     end
 
     def warn_affected_prefixes(affected)
@@ -48,49 +42,50 @@ module ActiveImpact
       end
     end
 
-    def lexical_constant_owners(path, ref, scope, name)
-      return unless name.include?("::")
-      prefix, suffix = name.split("::", 2)
-      return if suffix.empty?
-      owner = "#{scope}::#{prefix}"
-      return unless @owners.key?(owner)
+    def resolve_nested(path, ref, name, prefixes, lexical:)
+      prefix = prefixes.first
+      anchor = resolve_owners(path, ref, @owners[prefix])
+      if anchor.any?
+        inherited = included_constant_owners(path, ref, prefix, name.delete_prefix("#{prefix}::"))
+        return anchor.merge(inherited) if inherited.any?
+      end
 
-      # Once the path head resolves lexically, outer qualified names cannot win.
-      owners = included_constant_owners(path, ref, owner, suffix)
-      return owners.merge(resolve_owners(path, ref, @owners[owner])) if owners.any?
-
-      @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: @owners[owner].keys.sort}
-      Audit.test?(path, layout: @index.layout) ? {} : resolve_owners(path, ref, @owners[owner])
+      owners = prefixes.flat_map { |part| @owners[part].keys }.uniq.sort
+      @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: owners}
+      return {} unless lexical && !Audit.test?(path, layout: @index.layout)
+      anchor
     end
 
     def included_constant_owners(path, ref, owner, suffix)
       mixins = @mixins.fetch(owner, [])
       return {} unless mixins.one?
-      name = resolved_constant_name(mixins.first)
-      return {} unless name && @owners.key?("#{name}::#{suffix}")
-      resolve_owners(path, ref, @owners["#{name}::#{suffix}"])
+      name = qualified_name(mixins.first)
+      return {} unless @owners.key?(name) && resolve_owners(path, ref, @owners[name]).any?
+      qualified = "#{name}::#{suffix}"
+      resolve_owners(path, ref, @owners.fetch(qualified, {}))
     end
 
-    def resolved_constant_name(ref)
+    def qualified_name(ref)
       name = ref.name.delete_prefix("::")
-      scopes = ref.name.start_with?("::") ? [] : ref.scopes
-      scopes.each do |scope|
+      return name if ref.scopes.empty? || ref.name.start_with?("::")
+
+      head = name.partition("::").first
+      ref.scopes.each do |scope|
         qualified = "#{scope}::#{name}"
-        return qualified if @owners.key?(qualified)
+        # A lexical head shadows the entire outer path.
+        return qualified if @owners.key?(qualified) || @owners.key?("#{scope}::#{head}")
+        # A namespace-only declaration may be indexed through a nested owner.
+        return qualified if head != name && constant_prefixes(qualified, scope.length + 2).any?
       end
-      name if @owners.key?(name)
+      name
     end
 
-    def prefix_owners(name, scopes)
-      loop do
-        name = name.rpartition("::").first
-        return {} if name.empty?
-        scopes.each do |scope|
-          qualified = "#{scope}::#{name}"
-          return @owners[qualified] if @owners.key?(qualified)
-        end
-        return @owners[name] if @owners.key?(name)
+    def constant_prefixes(name, scope_length)
+      prefixes = []
+      while (name = name.rpartition("::").first).length > scope_length
+        prefixes << name if @owners.key?(name)
       end
+      prefixes
     end
 
     def resolve_owners(source, ref, owners)

@@ -3,7 +3,7 @@
 ## 0.1.0.alpha.7 (local candidate; registry availability unconfirmed)
 
 - Discover Ruby and spec files under owner-local `app/`, `lib/`, `spec/` and `test/` namespaces named `cache`, `build` or `log`, while keeping generated output, fixtures and symlinks excluded.
-- Match static constant and call references only to exact indexed owners. A relevant unresolved prefix is reported as incomplete analysis and requires manual review; exact callers remain selected.
+- Resolve qualified constant references within the winning lexical namespace, including constants supplied by a statically resolved mixin. Relevant unresolved prefixes still require review.
 - Bind receipts to the expanded inventory and retain the existing stale-evidence checks when the eligible spec set changes.
 
 ## 0.1.0.alpha.6 (local candidate; registry availability unconfirmed)

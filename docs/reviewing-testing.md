@@ -267,11 +267,12 @@ spec executes the changed behavior.
 Discovery includes Ruby and spec files under owner-local `app/`, `lib/`, `spec/`
 and `test/` namespaces named `cache`, `build` or `log`, including a nested Rails
 app. Generated `tmp/cache`, hidden paths, vendor trees, fixtures and symlinks
-remain excluded. Static constant and call references must match an exact indexed
-owner. A missing nested constant is not assigned to a matching parent prefix;
-when that prefix owner is affected, `impact` reports
-`unresolved_constant_prefix`, marks analysis incomplete and recommends
-`manual_review`. Known exact callers remain selected.
+remain excluded. Qualified constants respect lexical shadowing and explicit
+root lookup with `::`. An exact indexed definition takes precedence over a
+constant supplied by an included module. When a relevant prefix is known but the
+constant owner cannot be resolved, `impact` reports
+`unresolved_constant_prefix` and marks analysis incomplete. Known callers remain
+selected, and the recommendation may require manual review or the full suite.
 
 `recommendation` is the authoritative overall advice in plan and impact JSON.
 It has an `action` of `full_suite`, `selected_targets` or `manual_review` and

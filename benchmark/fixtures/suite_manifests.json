@@ -11,6 +11,18 @@
       {"path": "spec/lib/label_spec.rb", "description": "Label has text"}
     ]
   },
+  "nested-include": {
+    "spec_paths": [
+      "spec/lib/absolute_spec.rb",
+      "spec/lib/defaults_spec.rb",
+      "spec/lib/reader_spec.rb"
+    ],
+    "examples": [
+      {"path": "spec/lib/absolute_spec.rb", "description": "Local::Absolute reads the global limit"},
+      {"path": "spec/lib/defaults_spec.rb", "description": "Local::Defaults is positive"},
+      {"path": "spec/lib/reader_spec.rb", "description": "Local::Reader reads the included limit"}
+    ]
+  },
   "components": {
     "spec_paths": [
       "spec/models/price_spec.rb",

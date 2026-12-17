@@ -274,6 +274,20 @@
     "expected_action": "manual_review"
   },
   {
+    "name": "nested-include-shadowing",
+    "fixture": "nested-include",
+    "suite_manifest": "nested-include",
+    "root": ".",
+    "risk": "high",
+    "writes": {
+      "lib/defaults.rb": "module Local\n  module Defaults\n    LIMIT = 10\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/lib/reader_spec.rb|Local::Reader reads the included limit"],
+    "relevant_specs": ["spec/lib/defaults_spec.rb", "spec/lib/reader_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
     "name": "high-fanout-shared-owner",
     "fixture": "ruby",
     "root": ".",
