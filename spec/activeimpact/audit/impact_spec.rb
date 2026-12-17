@@ -92,6 +92,33 @@ RSpec.describe "Change impact" do
     expect(impact.fetch("targets")).to eq(["spec/reports_spec.rb"])
   end
 
+  it "follows an included lexical constant without selecting its absolute counterpart" do
+    write("lib/global.rb", "class Policy; LIMIT = 7; end\n")
+    write("lib/defaults.rb", "module Local; module Defaults; LIMIT = 9; end; end\n")
+    write("lib/local_policy.rb", "module Local; class Policy; include Defaults; end; end\n")
+    write("lib/reader.rb", "module Local; class Reader; def self.limit = Policy::LIMIT; end; end\n")
+    write("lib/absolute.rb", "module Local; class Absolute; def self.limit = ::Policy::LIMIT; end; end\n")
+    write("spec/lib/defaults_spec.rb", "Local::Defaults::LIMIT\n")
+    write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
+    write("spec/lib/absolute_spec.rb", "Local::Absolute.limit\n")
+    base = commit
+    write("lib/defaults.rb", "module Local; module Defaults; LIMIT = 10; end; end\n")
+
+    result = impact("--base", base)
+
+    expect(result.fetch("targets")).to contain_exactly("spec/lib/defaults_spec.rb", "spec/lib/reader_spec.rb")
+    expect(result.fetch("complete")).to be(true)
+    expect(result.fetch("edges")).to include(hash_including(
+      "source" => "lib/reader.rb", "target" => "lib/defaults.rb", "kind" => "constant", "detail" => "Policy::LIMIT"
+    ))
+
+    base = commit
+    write("lib/global.rb", "class Policy; LIMIT = 8; end\n")
+    absolute_result = impact("--base", base)
+    expect(absolute_result.fetch("targets")).to include("spec/lib/absolute_spec.rb")
+    expect(absolute_result.fetch("complete")).to be(true)
+  end
+
   it "does not assign a missing nested constant to a prefix owner and escalates the uncertainty" do
     source = "module Atlas; class Beacon; def self.status = :old; end; end\n"
     write("lib/atlas/beacon.rb", source)
