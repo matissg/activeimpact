@@ -105,7 +105,7 @@ accepted by this version.
 runs the full RSpec suite on the pull request head. Copy it into
 `.github/workflows/` and keep the accompanying Ruby script at
 `examples/github-actions/build-activeimpact-ci-report.rb`. The project bundle
-must include ActiveImpact alpha.6 and RSpec. Checkout fetches full history for
+must include ActiveImpact alpha.7 and RSpec. Checkout fetches full history for
 the base comparison with read-only permissions and no persisted credentials.
 The example starts optional SimpleCov 0.22.0 only in the RSpec process.
 Omit that startup if the project already starts coverage. The producer reads

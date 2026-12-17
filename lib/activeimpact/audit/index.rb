@@ -8,7 +8,7 @@ module ActiveImpact
       private_constant :SOURCE_DIRECTORIES
 
       attr_reader :root, :layout, :files, :references, :warning_details, :duplicates, :definitions,
-        :duplicate_fingerprints, :previous_references, :previous_fingerprints
+        :duplicate_fingerprints, :previous_references, :previous_fingerprints, :namespaces
 
       def initialize(root, definition_paths: [], layout: nil)
         @root = File.realpath(root)
@@ -18,6 +18,7 @@ module ActiveImpact
         @files = {}
         @references = {}
         @definitions = {}
+        @namespaces = Hash.new { |hash, name| hash[name] = {} }
         @previous_references = {}
         @previous_fingerprints = {}
         @warning_details = []
@@ -60,6 +61,7 @@ module ActiveImpact
         previous_references[path] = facts.references
         previous_fingerprints[path] = facts.fingerprints.values.tally unless Audit.test?(path, layout: layout)
         facts.constants.each { |name| historical[name] << path }
+        record_namespaces(path, facts)
       rescue ArgumentError => error
         previous_definitions[path] = error
         previous_references[path] = nil
@@ -76,11 +78,11 @@ module ActiveImpact
         paths = SOURCE_DIRECTORIES.flat_map do |dir|
           base = (project == ".") ? dir : "#{project}/#{dir}"
           excluded = EXCLUDED.map { |path| (project == ".") ? path : "#{project}/#{path}" }
-          ProjectFiles.glob(@root, base, "**/*.{rb,rake,erb,haml,slim}", exclude: excluded)
+          ProjectFiles.glob(@root, base, "**/*.{rb,rake,erb,haml,slim}", exclude: excluded, project_root: project)
         end
         %w[bin exe].each do |dir|
           base = (project == ".") ? dir : "#{project}/#{dir}"
-          paths.concat(ProjectFiles.glob(@root, base, "**/*"))
+          paths.concat(ProjectFiles.glob(@root, base, "**/*", project_root: project))
         end
         recurring = (project == ".") ? "config/recurring.yml" : "#{project}/config/recurring.yml"
         paths << recurring if ProjectFiles.file?(@root, recurring)
@@ -125,11 +127,17 @@ module ActiveImpact
 
       def ruby(path, source, row)
         facts = RubyFacts.new(source, path, layout: @layout)
+        record_namespaces(path, facts)
         definitions[path] = facts.entries if @definition_paths.key?(path)
         row.merge!(constants: facts.constants, methods: facts.metrics, effects: facts.effects.to_a.sort)
         references[path] = facts.references.uniq
         warning_details.concat(facts.warnings)
         facts.fingerprints.each { |line, key| @bodies[key] << "#{path}:#{line}" } unless Audit.test?(path, layout: layout)
+      end
+
+      def record_namespaces(path, facts)
+        return if Audit.test?(path, layout: layout)
+        facts.entries.each { |entry| @namespaces[entry.name][path] = true if entry.namespace }
       end
 
       def erb_code(source)

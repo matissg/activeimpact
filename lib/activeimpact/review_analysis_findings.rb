@@ -85,7 +85,8 @@ module ActiveImpact
 
     def warning_findings
       @impact[:warning_details].filter_map do |warning|
-        next unless @changes.files.key?(warning[:path]) || warning[:kind] == :ambiguous_reference
+        next unless @changes.files.key?(warning[:path]) || warning[:kind] == :ambiguous_reference ||
+          warning[:kind] == :unresolved_constant_prefix
         ReviewFinding.build(warning_code(warning[:kind]), :advisory,
           location: ReviewFinding.location(warning[:path], warning[:line]),
           evidence_basis: :static_analysis_warning, confidence: :low)
@@ -95,7 +96,8 @@ module ActiveImpact
     def warning_code(kind)
       case kind
       when :dynamic_reference, :unresolved_dynamic_reference, :unresolved_constant then :dynamic_reference
-      when :ambiguous_reference, :parse_failure, :read_failure, :baseline_parse, :unsupported_template then :analysis_incomplete
+      when :ambiguous_reference, :unresolved_constant_prefix, :parse_failure, :read_failure,
+           :baseline_parse, :unsupported_template then :analysis_incomplete
       else :analysis_warning
       end
     end

@@ -22,26 +22,29 @@ module ActiveImpactRegression
       full_count = normal.count { |result| result.dig(:plan, "recommendation", "action") == "full_suite" }
       {failures: counts, failure_outcomes: failure_outcomes(normal),
        case_outcomes: case_outcomes(normal), selected_failure_recall: ratio_summary(counts[:caught], counts[:total]),
-       safe_failure_recall: ratio_summary(counts[:caught] + counts[:escalated], counts[:total]),
+       safe_failure_recall: ratio_summary(counts[:caught] + counts[:escalated] + counts[:manual], counts[:total]),
        selection_share: ratio_summary(selected_count, eligible_count),
        full_suite_escalations: {numerator: full_count, denominator: normal.size, rate: ratio(full_count, normal.size)},
        false_positive_specs: false_positive_count(normal), unknowns: unknown_counts(normal),
-       unexplained_misses: missed_failures(normal),
-       skipped_cases: normal.count { |result| result.dig(:selected, :mode) == :skipped && result.dig(:scenario, "expected_failures").empty? }}
+       unexplained_misses: missed_failures(normal), skipped_cases: case_outcomes(normal).fetch("skipped"),
+       invalid_runs: case_outcomes(normal).fetch("invalid")}
     end
 
     def failure_counts(results)
       outcomes = results.flat_map { |result| outcomes_for(result) }
       {caught: outcomes.count { |item| item == :caught }, escalated: outcomes.count { |item| item == :escalated },
-       missed: outcomes.count { |item| item == :missed }, total: outcomes.size}
+       manual: outcomes.count { |item| item == :manual }, missed: outcomes.count { |item| item == :missed },
+       total: outcomes.size}
     end
 
     def outcomes_for(result)
       action = result.dig(:plan, "recommendation", "action")
       selected = result.dig(:selected, :failures)
       result.dig(:scenario, "expected_failures").map do |failure|
-        if %w[full_suite manual_review].include?(action)
+        if action == "full_suite"
           :escalated
+        elsif action == "manual_review"
+          :manual
         elsif selected.include?(failure)
           :caught
         else
@@ -71,14 +74,18 @@ module ActiveImpactRegression
     end
 
     def case_outcomes(results)
-      results.group_by { |result| case_outcome(result) }.transform_values(&:size)
+      counts = results.group_by { |result| case_outcome(result) }.transform_values(&:size)
+      %w[caught clean escalated invalid manual missed skipped].to_h { |outcome| [outcome, counts.fetch(outcome, 0)] }
     end
 
     def case_outcome(result)
       failures = result.dig(:scenario, "expected_failures")
-      return "skipped" if failures.empty? && result.dig(:selected, :mode) == :skipped
+      return "invalid" if [result.dig(:selected, :mode), result.dig(:full, :mode)].include?(:invalid)
+      action = result.dig(:plan, "recommendation", "action")
+      return "escalated" if action == "full_suite"
+      return "manual" if action == "manual_review"
+      return "skipped" if result.dig(:selected, :mode) == :skipped
       return "clean" if failures.empty?
-      return "escalated" if %w[full_suite manual_review].include?(result.dig(:plan, "recommendation", "action"))
       result.dig(:selected, :failures).empty? ? "missed" : "caught"
     end
 

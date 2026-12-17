@@ -38,7 +38,9 @@ module ActiveImpact
       affected, predecessors = graph.affected_with_predecessors(changes.paths)
       edges = graph.edges.select { |edge| affected.include?(edge[:target]) }
       index_complete = index.files.values.none? { |file| file[:incomplete] } && layout.omissions.empty? &&
-        index.warning_details.none? { |warning| %i[baseline_parse ambiguous_reference].include?(warning.kind) }
+        index.warning_details.none? do |warning|
+          %i[baseline_parse ambiguous_reference unresolved_constant_prefix].include?(warning.kind)
+        end
       complete = index_complete && changes.paths.none? { |path| layout.unsupported_executable?(path) }
       {affected: affected.to_a.sort, edges: edges, warnings: index.warnings.uniq,
        predecessors: predecessors, complete: complete, index_complete: index_complete,

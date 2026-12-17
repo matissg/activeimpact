@@ -264,6 +264,16 @@ excluding specs. Use `--verbose` for every fallback cause and path, or `--json`
 for the structured evidence. A caller path is static evidence, not proof that a
 spec executes the changed behavior.
 
+Discovery includes Ruby and spec files under owner-local `app/`, `lib/`, `spec/`
+and `test/` namespaces named `cache`, `build` or `log`, including a nested Rails
+app. Generated `tmp/cache`, hidden paths, vendor trees, fixtures and symlinks
+remain excluded. Qualified constants respect lexical shadowing and explicit
+root lookup with `::`. An exact indexed definition takes precedence over a
+constant supplied by an included module. When a relevant prefix is known but the
+constant owner cannot be resolved, `impact` reports
+`unresolved_constant_prefix` and marks analysis incomplete. Known callers remain
+selected, and the recommendation may require manual review or the full suite.
+
 `recommendation` is the authoritative overall advice in plan and impact JSON.
 It has an `action` of `full_suite`, `selected_targets` or `manual_review` and
 keeps all applicable `reason_codes`. `near_full` applies at 80% of 20 or more
@@ -316,8 +326,10 @@ discovery and malformed
 manifests remain visible as inventory gaps. Use validated relative
 `project_roots` in the trusted policy for a nonstandard layout.
 Alpha.5 architecture snapshots used an older grouping contract and cannot prove
-the expanded alpha.6 inventory. Save a fresh snapshot with alpha.6 before later
-comparisons; historical snapshots are not upgraded by guessing missing roots.
+the expanded alpha.6 inventory. Alpha.7 can expand it further through
+owner-local cache, build and log namespaces. Save a fresh snapshot with alpha.7
+before later comparisons; historical snapshots are not upgraded by guessing
+missing roots.
 
 ### Size rules
 
@@ -467,6 +479,11 @@ cannot trigger a confirmed test failure. Evidence exits `0` when satisfied, `2`
 when verification or manual review remains, and `3` when supplied evidence is
 rejected. It never starts a configured shell command or launches a broader
 suite.
+
+After upgrading discovery or changing inputs that affect mappings or targets,
+run `verify` again with a fresh receipt, then assess it with `evidence` using the
+same options. A receipt for an earlier inventory cannot satisfy the new target
+digest.
 
 | Recommendation | Evidence that can satisfy it | When evidence is missing |
 | --- | --- | --- |

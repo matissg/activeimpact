@@ -1,4 +1,40 @@
 {
+  "cache": {
+    "spec_paths": [
+      "spec/lib/cache/ttl_spec.rb",
+      "spec/lib/lease_spec.rb",
+      "spec/lib/label_spec.rb"
+    ],
+    "examples": [
+      {"path": "spec/lib/cache/ttl_spec.rb", "description": "Cache::Ttl is positive"},
+      {"path": "spec/lib/lease_spec.rb", "description": "Lease lasts thirty seconds"},
+      {"path": "spec/lib/label_spec.rb", "description": "Label has text"}
+    ]
+  },
+  "nested-include": {
+    "spec_paths": [
+      "spec/lib/absolute_spec.rb",
+      "spec/lib/defaults_spec.rb",
+      "spec/lib/reader_spec.rb"
+    ],
+    "examples": [
+      {"path": "spec/lib/absolute_spec.rb", "description": "Local::Absolute reads the global limit"},
+      {"path": "spec/lib/defaults_spec.rb", "description": "Local::Defaults is positive"},
+      {"path": "spec/lib/reader_spec.rb", "description": "Local::Reader reads the included limit"}
+    ]
+  },
+  "included-namespace": {
+    "spec_paths": [
+      "spec/lib/absolute_spec.rb",
+      "spec/lib/defaults_spec.rb",
+      "spec/lib/reader_spec.rb"
+    ],
+    "examples": [
+      {"path": "spec/lib/absolute_spec.rb", "description": "Local::Absolute reads the global limit"},
+      {"path": "spec/lib/defaults_spec.rb", "description": "Local::Defaults::Settings is positive"},
+      {"path": "spec/lib/reader_spec.rb", "description": "Local::Reader reads the included limit"}
+    ]
+  },
   "components": {
     "spec_paths": [
       "spec/models/price_spec.rb",

@@ -77,6 +77,7 @@ module ActiveImpact
 
       def visit_call_node(node)
         return within_example_group(node) { super } if example_group?(node)
+        return visit_included_constants(node) if node.name == :include && node.receiver.nil?
         record_const_get(node) if node.name == :const_get
         effect = EFFECT_BY_CALL[node.name]
         effects << effect if effect
@@ -93,6 +94,13 @@ module ActiveImpact
       end
 
       private
+
+      def visit_included_constants(node)
+        (node.arguments&.arguments || []).each do |argument|
+          constant?(argument) ? reference(argument, :include) : visit(argument)
+        end
+        visit(node.block)
+      end
 
       def with_local_strings
         previous = @local_strings

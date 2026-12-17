@@ -53,7 +53,7 @@ module ActiveImpact
     def spec_paths(project)
       prefix = (project == ".") ? "spec" : "#{project}/spec"
       excluded = EXCLUDED.map { |path| "#{prefix}/#{path.delete_prefix("spec/")}" }
-      ProjectFiles.glob(@root, prefix, "**/*_spec.rb", exclude: excluded)
+      ProjectFiles.glob(@root, prefix, "**/*_spec.rb", exclude: excluded, project_root: project)
     end
 
     def group_by_directory

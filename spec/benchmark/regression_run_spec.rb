@@ -48,4 +48,28 @@ RSpec.describe ActiveImpactRegression::ScenarioRunner do
       expect { runner.run(scenario) }.to raise_error(RuntimeError, /RSpec example inventory mismatch/)
     end
   end
+
+  it "rejects a cache reference run that omits a discovered cache spec" do
+    path = File.expand_path("../../benchmark/fixtures/suite_manifests.json", __dir__)
+    manifest = JSON.parse(File.read(path)).fetch("cache")
+    manifest["spec_paths"].delete("spec/lib/cache/ttl_spec.rb")
+    manifests = {"cache" => manifest}
+    scenario = {
+      "name" => "cache-manifest-omission",
+      "fixture" => "cache",
+      "suite_manifest" => "cache",
+      "root" => ".",
+      "writes" => {},
+      "deletes" => [],
+      "expected_failures" => [],
+      "relevant_specs" => [],
+      "expected_action" => "manual_review"
+    }
+
+    Dir.mktmpdir("activeimpact-cache-manifest-") do |workspace|
+      runner = described_class.new(repository_root: File.expand_path("../../", __dir__),
+        workspace: workspace, suite_manifests: manifests)
+      expect { runner.run(scenario) }.to raise_error(RuntimeError, /RSpec example inventory mismatch/)
+    end
+  end
 end

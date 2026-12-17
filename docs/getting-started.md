@@ -9,7 +9,7 @@ the target project's working directory. It does not boot Rails, need a sibling
 checkout, write global configuration, or require a hosted account.
 
 Check the [RubyGems versions page](https://rubygems.org/gems/activeimpact/versions)
-for `0.1.0.alpha.6`. If it is unavailable, follow the
+for `0.1.0.alpha.7`. If it is unavailable, follow the
 [local candidate instructions](contributing.md#install-a-local-candidate).
 For a published version, pin it in the target project's Gemfile.
 
@@ -17,7 +17,7 @@ For a published version, pin it in the target project's Gemfile.
 source "https://rubygems.org"
 
 group :development, :test do
-  gem "activeimpact", "= 0.1.0.alpha.6", require: false
+  gem "activeimpact", "= 0.1.0.alpha.7", require: false
 end
 ```
 
@@ -62,8 +62,9 @@ bundle update activeimpact
 bundle exec activeimpact version
 ```
 
-Component-root discovery may expand the eligible spec inventory and therefore
-the required verification scope. Save a new architecture snapshot with alpha.6.
+Component-root and cache-namespace discovery may expand the eligible spec
+inventory and therefore the required verification scope. Save a new
+architecture snapshot with alpha.7 before later comparisons.
 The earlier `activeimpact-source-groups-v1` grouping used by alpha.5 is
 incompatible with alpha.6 comparisons. On rollback to alpha.5, regenerate
 receipts and omit `--ci-report`. Alpha.5 cannot read schema 4 receipts.

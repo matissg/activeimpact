@@ -14,18 +14,23 @@ The fixed seed `20261213` sets case execution order.
 
 The plain Ruby and Rails-shaped fixtures cover callers, nested constants, nested
 project roots, views, routes, shared helpers, deleted and renamed classes,
-dynamic dispatch, unrelated files, and clean runs. The Rails-shaped fixture uses
+dynamic dispatch, unrelated files, clean runs, high-fan-out callers and a
+missing nested-constant prefix with a true exact caller. The prefix case has a
+held-out variation under a nested project root. The Rails-shaped fixture uses
 ERB and Rails directory conventions with RSpec only, so it remains offline.
 The behavior-preserving source edit is labeled clean so its selected tests count
 as unnecessary selections.
 
 The JSON report lists the full-suite failure identities beside selected-run
-failures and separates each known failure as `caught`, `escalated`, or `missed`.
-Clean cases with no selected run count as `skipped`; clean cases with selected
-specs count as `clean` and expose unnecessary selection. A false positive is a
-selected spec absent from that case's independent `relevant_specs` labels. The
-report includes selected spec share, full-suite escalations, false positives,
-unmapped or unsupported paths, and explicit numerators and denominators. Ratios
+failures and separates each known failure as `caught`, `escalated` (full suite),
+`manual` (human review) or `missed`. Case outcomes separately count clean,
+skipped, invalid, escalated and manual cases. A malformed or inconsistent run
+aborts the corpus; successful reports record `invalid_runs: 0`. Clean cases with
+selected specs count as `clean`. A label-based over-selection count compares
+selected paths with the case's independent `relevant_specs` labels; a passing
+extra spec alone does not establish that its selection was unnecessary. The
+report includes selected spec share, full-suite escalations, over-selection
+labels, unmapped or unsupported paths, and explicit numerators and denominators. Ratios
 are `null` when their denominator is zero. Deliberately
 empty selections calibrate false-negative detection and prove that the
 high-risk gate blocks promotion; calibration runs are reported separately and
@@ -60,6 +65,7 @@ bundle exec ruby benchmark/performance.rb \
   --fixture small=/path/to/small \
   --fixture large=/path/to/large \
   --fixture nested=/path/to/nested/apps/admin \
+  --fixture high-fanout=/path/to/high-fanout \
   --repetitions 20 --warmup 2 \
   > /private/path/performance.json
 ```

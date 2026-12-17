@@ -4,6 +4,7 @@ require_relative "../support/repository"
 require "timeout"
 require "activeimpact/project_layout"
 require "activeimpact/verification/spec_inventory"
+require "activeimpact/audit"
 
 RSpec.describe ActiveImpact::ProjectLayout do
   include_context "a local project"
@@ -30,6 +31,43 @@ RSpec.describe ActiveImpact::ProjectLayout do
     expect(inventory.specs).to contain_exactly(target)
     expect(inventory.eligible?(target)).to be(true)
     expect(inventory.select(model, fallback: false)).to eq([[target], :exact, nil])
+  end
+
+  it "indexes cache, build and log namespaces but prunes generated trees and links" do
+    write("apps/store/Gemfile")
+    write("apps/store/config/application.rb")
+    write("lib/cache/ttl.rb", "module Cache; class Ttl; end; end\n")
+    write("spec/lib/cache/ttl_spec.rb")
+    write("apps/store/app/models/cache/entry.rb")
+    write("apps/store/lib/cache/value.rb")
+    write("apps/store/lib/build/step.rb")
+    write("apps/store/spec/lib/cache/value_spec.rb")
+    write("apps/store/spec/interactions/cache/entry_spec.rb")
+    write("apps/store/spec/lib/log/logger_spec.rb")
+    write("cache/generated.rb")
+    write("build/generated.rb")
+    write("log/generated.rb")
+    write("tmp/cache/generated.rb")
+    write("vendor/cache/generated.rb")
+    write("components/cache/package.yml")
+    write("apps/store/lib/.build/generated.rb")
+    write("apps/store/spec/fixtures/cache/fixture_spec.rb")
+    File.symlink(File.join(@root, "apps/store/spec/lib/cache/value_spec.rb"),
+      File.join(@root, "apps/store/spec/lib/cache/linked_spec.rb"))
+
+    layout = described_class.new(@root)
+    inventory = ActiveImpact::Verification::SpecInventory.new(@root, layout: layout)
+    index = ActiveImpact::Audit::Index.new(@root, layout: layout)
+
+    expect(layout.roots).to include("apps/store")
+    expect(layout.roots).not_to include("components/cache")
+    expect(inventory.specs).to contain_exactly("spec/lib/cache/ttl_spec.rb",
+      "apps/store/spec/lib/cache/value_spec.rb", "apps/store/spec/interactions/cache/entry_spec.rb",
+      "apps/store/spec/lib/log/logger_spec.rb")
+    expect(index.files.keys).to include("lib/cache/ttl.rb", "apps/store/app/models/cache/entry.rb",
+      "apps/store/lib/cache/value.rb", "apps/store/lib/build/step.rb")
+    expect(index.files.keys).not_to include("cache/generated.rb", "build/generated.rb", "log/generated.rb",
+      "tmp/cache/generated.rb", "vendor/cache/generated.rb", "apps/store/lib/.build/generated.rb")
   end
 
   it "rejects an inconsistent owner-relative spec path without looping" do

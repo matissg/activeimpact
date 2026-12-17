@@ -92,7 +92,7 @@ module ActiveImpact
     end
 
     def ignored_path?(path)
-      path.split("/").any? { |part| part.start_with?(".") || ProjectLayoutDiscovery::IGNORED.include?(part) }
+      ProjectFiles.ignored_path?(path, project_root: owner(path))
     end
   end
 end
