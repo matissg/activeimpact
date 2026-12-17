@@ -57,7 +57,7 @@ module ActiveImpact
 
       # Once the path head resolves lexically, outer qualified names cannot win.
       owners = included_constant_owners(path, ref, owner, suffix)
-      return owners if owners.any?
+      return owners.merge(resolve_owners(path, ref, @owners[owner])) if owners.any?
 
       @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: @owners[owner].keys.sort}
       Audit.test?(path, layout: @index.layout) ? {} : resolve_owners(path, ref, @owners[owner])

@@ -99,6 +99,7 @@ RSpec.describe "Change impact" do
     write("lib/reader.rb", "module Local; class Reader; def self.limit = Policy::LIMIT; end; end\n")
     write("lib/absolute.rb", "module Local; class Absolute; def self.limit = ::Policy::LIMIT; end; end\n")
     write("spec/lib/defaults_spec.rb", "Local::Defaults::LIMIT\n")
+    write("spec/lib/local_policy_spec.rb", "Local::Policy\n")
     write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
     write("spec/lib/absolute_spec.rb", "Local::Absolute.limit\n")
     base = commit
@@ -106,7 +107,9 @@ RSpec.describe "Change impact" do
 
     result = impact("--base", base)
 
-    expect(result.fetch("targets")).to contain_exactly("spec/lib/defaults_spec.rb", "spec/lib/reader_spec.rb")
+    expect(result.fetch("targets")).to contain_exactly(
+      "spec/lib/defaults_spec.rb", "spec/lib/local_policy_spec.rb", "spec/lib/reader_spec.rb"
+    )
     expect(result.fetch("complete")).to be(true)
     expect(result.fetch("edges")).to include(hash_including(
       "source" => "lib/reader.rb", "target" => "lib/defaults.rb", "kind" => "constant", "detail" => "Policy::LIMIT"
@@ -117,6 +120,13 @@ RSpec.describe "Change impact" do
     absolute_result = impact("--base", base)
     expect(absolute_result.fetch("targets")).to include("spec/lib/absolute_spec.rb")
     expect(absolute_result.fetch("complete")).to be(true)
+
+    base = commit
+    write("lib/local_policy.rb", "module Local; class Policy; include Defaults; VERSION = 2; end; end\n")
+    policy_result = impact("--base", base)
+    expect(policy_result.fetch("targets")).to include("spec/lib/reader_spec.rb")
+    expect(policy_result.fetch("targets")).not_to include("spec/lib/absolute_spec.rb")
+    expect(policy_result.fetch("complete")).to be(true)
   end
 
   it "does not assign a missing nested constant to a prefix owner and escalates the uncertainty" do
