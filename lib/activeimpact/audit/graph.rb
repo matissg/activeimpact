@@ -114,7 +114,6 @@ module ActiveImpact
         feature = File.absolute_path("#{ref.name.delete_suffix(".rb")}.rb", "/#{directory}").delete_prefix("/")
         @index.files.key?(feature) ? [feature] : []
       end
-
     end
   end
 end
