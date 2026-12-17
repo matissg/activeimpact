@@ -164,6 +164,108 @@ RSpec.describe "Change impact" do
     expect(impact("--base", base).fetch("targets")).to eq(["spec/lib/defaults_spec.rb"])
   end
 
+  ["::Local::Defaults", "Defaults"].each do |mixin|
+    it "resolves a descendant of the namespace-only mixin #{mixin}" do
+      defaults = "module Local; module Defaults; class Settings; LIMIT = 9; end; end; end\n"
+      policy = "module Local; class Policy; include #{mixin}; end; end\n"
+      write("lib/defaults.rb", defaults)
+      write("lib/local/policy.rb", policy)
+      write("lib/global.rb", "module Defaults; class Settings; LIMIT = 8; end; end; class Policy; LIMIT = 7; end\n")
+      write("lib/use_limit.rb", <<~RUBY)
+        module Local
+          class Reader
+            module Defaults
+              class Settings; LIMIT = 6; end
+            end
+            def self.limit = Policy::Settings::LIMIT
+          end
+        end
+      RUBY
+      write("spec/lib/defaults_spec.rb", "Local::Defaults::Settings::LIMIT\n")
+      write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
+      write("spec/lib/absolute_spec.rb", "::Policy::LIMIT\n")
+      base = commit
+      write("lib/defaults.rb", defaults.sub("= 9", "= 10"))
+
+      result = impact("--base", base)
+
+      expect(result).to include("targets" => %w[spec/lib/defaults_spec.rb spec/lib/reader_spec.rb],
+        "complete" => true, "warnings" => [], "fallback_causes" => [],
+        "recommendation" => {"action" => "selected_targets", "reason_codes" => []})
+      edges = result.fetch("edges").select { |edge| edge["source"] == "lib/use_limit.rb" }
+      expect(edges.map { |edge| edge.values_at("target", "detail") }).to eq([["lib/defaults.rb", "Policy::Settings::LIMIT"]])
+
+      base = commit
+      write("lib/local/policy.rb", policy.sub("#{mixin};", "#{mixin}; VERSION = 2;"))
+      result = impact("--base", base)
+      expect(result).to include("targets" => ["spec/lib/reader_spec.rb"],
+        "complete" => true, "warnings" => [], "fallback_causes" => [])
+      expect(result.fetch("edges")).to include(hash_including("source" => "lib/use_limit.rb",
+        "target" => "lib/local/policy.rb", "detail" => "Policy::Settings::LIMIT"))
+
+      write("lib/override.rb", "class Local::Policy; class Settings; LIMIT = 11; end; end\n")
+      base = commit
+      write("lib/defaults.rb", defaults.sub("= 9", "= 12"))
+      expect(impact("--base", base).fetch("targets")).to eq(["spec/lib/defaults_spec.rb"])
+    end
+  end
+
+  it "keeps a namespace-only mixin head even when only the outer mixin has the requested descendant" do
+    write("lib/defaults.rb", "module Local; module Defaults; class Other; end; end; end\n")
+    write("lib/global.rb", "module Defaults; class Settings; LIMIT = 7; end; end\n")
+    write("lib/policy.rb", "module Local; class Policy; include Defaults; end; end\n")
+    write("lib/use_limit.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+    write("spec/lib/global_spec.rb", "Defaults::Settings::LIMIT\n")
+    write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
+    base = commit
+    write("lib/global.rb", "module Defaults; class Settings; LIMIT = 8; end; end\n")
+
+    expect(impact("--base", base)).to include("targets" => ["spec/lib/global_spec.rb"],
+      "complete" => true, "warnings" => [])
+  end
+
+  it "does not bypass a namespace-only descendant that shadows the included descendant" do
+    defaults = "module Local; module Defaults; class Settings; LIMIT = 9; end; end; end\n"
+    write("lib/defaults.rb", defaults)
+    write("lib/policy.rb", "module Local; class Policy; include Defaults; end; end\n")
+    write("lib/overrides.rb", "class Local::Policy; module Settings; class Other; end; end; end\n")
+    write("lib/use_limit.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+    write("spec/lib/defaults_spec.rb", "Local::Defaults::Settings::LIMIT\n")
+    write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
+    base = commit
+    write("lib/defaults.rb", defaults.sub("= 9", "= 10"))
+
+    expect(impact("--base", base)).to include("targets" => ["spec/lib/defaults_spec.rb"],
+      "complete" => true, "warnings" => [])
+  end
+
+  it "prevents a passing receipt from clearing conflicting namespace-only mixins across roots" do
+    defaults = "module Local; module Defaults; class Settings; LIMIT = 9; end; end; end\n"
+    write("lib/defaults.rb", defaults)
+    write("components/other/lib/defaults.rb", "module Local; module Defaults; class Other; end; end; end\n")
+    write("lib/policy.rb", "module Local; class Policy; include ::Local::Defaults; end; end\n")
+    write("lib/use_limit.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+    write("spec/lib/defaults_spec.rb", 'RSpec.describe("defaults") { it { expect(true).to eq(true) } }')
+    write("spec/lib/reader_spec.rb", "Local::Reader.limit\n")
+    base = commit
+    write("lib/defaults.rb", defaults.sub("= 9", "= 10"))
+
+    result = impact("--base", base)
+    expect(result).to include("targets" => ["spec/lib/defaults_spec.rb"], "complete" => false)
+    expect(result.dig("recommendation", "action")).to eq("manual_review")
+    expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/use_limit.rb",
+      "kind" => "ambiguous_reference"))
+
+    Dir.mktmpdir do |dir|
+      options = ["--base", base, "--impact", "--receipt", File.join(dir, "run.json")]
+      _, error, status = cli("verify", *options)
+      expect(status).to be_success, error
+      output, _, status = cli("evidence", *options, "--json")
+      expect(status.exitstatus).to eq(2)
+      expect(JSON.parse(output)).to include("status" => "review_required")
+    end
+  end
+
   it "uses the deepest indexed owner and scopes unresolved inherited references to affected paths" do
     write("lib/policy.rb", "module Local; module Policy; class Settings; end; end; end\n")
     write("lib/value.rb", "module Values; LIMIT = 9; end\n")

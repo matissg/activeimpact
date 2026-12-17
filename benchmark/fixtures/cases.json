@@ -288,6 +288,27 @@
     "expected_action": "selected_targets"
   },
   {
+    "name": "included-namespace-descendant",
+    "fixture": "nested-include",
+    "suite_manifest": "included-namespace",
+    "root": ".",
+    "risk": "high",
+    "baseline_writes": {
+      "lib/local/policy.rb": "module Local\n  class Policy\n    include ::Local::Defaults\n  end\nend\n",
+      "lib/local/policy/settings.rb": "# The settings class is defined by the mixin.\n",
+      "lib/defaults.rb": "module Local\n  module Defaults\n    class Settings\n      LIMIT = 9\n    end\n  end\nend\n",
+      "spec/lib/defaults_spec.rb": "RSpec.describe Local::Defaults::Settings do\n  it(\"is positive\") { expect(described_class::LIMIT).to be_positive }\nend\n",
+      "spec/spec_helper.rb": "%w[global defaults local/policy reader absolute].each do |name|\n  require_relative \"../lib/#{name}\"\nend\n"
+    },
+    "writes": {
+      "lib/defaults.rb": "module Local\n  module Defaults\n    class Settings\n      LIMIT = 10\n    end\n  end\nend\n"
+    },
+    "deletes": [],
+    "expected_failures": ["spec/lib/reader_spec.rb|Local::Reader reads the included limit"],
+    "relevant_specs": ["spec/lib/defaults_spec.rb", "spec/lib/reader_spec.rb"],
+    "expected_action": "selected_targets"
+  },
+  {
     "name": "high-fanout-shared-owner",
     "fixture": "ruby",
     "root": ".",

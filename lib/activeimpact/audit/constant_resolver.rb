@@ -17,6 +17,7 @@ module ActiveImpact
     def targets(path, ref)
       name = qualified_name(ref)
       return resolve_owners(path, ref, @owners[name]) if @owners.key?(name)
+      return {} if ref.kind == :include && @index.namespaces.key?(name)
       scope_length = name.length - ref.name.delete_prefix("::").length
       return {} if scope_length.zero? && %i[dynamic contextual scheduled].include?(ref.kind)
 
@@ -45,24 +46,27 @@ module ActiveImpact
     def resolve_nested(path, ref, name, prefixes, lexical:)
       prefix = prefixes.first
       anchor = resolve_owners(path, ref, @owners[prefix])
-      if anchor.any?
-        inherited = included_constant_owners(path, ref, prefix, name.delete_prefix("#{prefix}::"))
+      mixin, included = included_constant_candidates(prefix, name.delete_prefix("#{prefix}::"))
+      if anchor.any? && included.any? && resolve_owners(path, ref, mixin, related: included.keys).any?
+        inherited = resolve_owners(path, ref, included, related: mixin.keys)
         return anchor.merge(inherited) if inherited.any?
       end
 
-      owners = prefixes.flat_map { |part| @owners[part].keys }.uniq.sort
-      @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: owners}
+      owners = prefixes.flat_map { |part| @owners[part].keys } | mixin.keys | included.keys
+      @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: owners.sort}
       return {} unless lexical && !Audit.test?(path, layout: @index.layout)
       anchor
     end
 
-    def included_constant_owners(path, ref, owner, suffix)
+    def included_constant_candidates(owner, suffix)
       mixins = @mixins.fetch(owner, [])
-      return {} unless mixins.one?
+      return [{}, {}] unless mixins.one?
+      local_head = "#{owner}::#{suffix.partition("::").first}"
+      return [@index.namespaces[local_head], {}] if @index.namespaces.key?(local_head)
+
       name = qualified_name(mixins.first)
-      return {} unless @owners.key?(name) && resolve_owners(path, ref, @owners[name]).any?
-      qualified = "#{name}::#{suffix}"
-      resolve_owners(path, ref, @owners.fetch(qualified, {}))
+      mixin = @index.namespaces.fetch(name, {}).merge(@owners.fetch(name, {}))
+      [mixin, @owners.fetch("#{name}::#{suffix}", {})]
     end
 
     def qualified_name(ref)
@@ -73,11 +77,15 @@ module ActiveImpact
       ref.scopes.each do |scope|
         qualified = "#{scope}::#{name}"
         # A lexical head shadows the entire outer path.
-        return qualified if @owners.key?(qualified) || @owners.key?("#{scope}::#{head}")
+        return qualified if known_constant?(qualified, ref.kind) || known_constant?("#{scope}::#{head}", ref.kind)
         # A namespace-only declaration may be indexed through a nested owner.
         return qualified if head != name && constant_prefixes(qualified, scope.length + 2).any?
       end
       name
+    end
+
+    def known_constant?(name, kind)
+      @owners.key?(name) || (kind == :include && @index.namespaces.key?(name))
     end
 
     def constant_prefixes(name, scope_length)
@@ -88,10 +96,10 @@ module ActiveImpact
       prefixes
     end
 
-    def resolve_owners(source, ref, owners)
+    def resolve_owners(source, ref, owners, related: [])
       roots = owners.keys.map { |path| @index.layout.owner(path) }.uniq
       return owners if roots.size <= 1
-      if relevant_ambiguity?(source, owners.keys)
+      if relevant_ambiguity?(source, owners.keys + related)
         @index.warn(path: source, line: ref.line, kind: :ambiguous_reference,
           message: "#{ref.name} has definitions in multiple project roots")
       end
