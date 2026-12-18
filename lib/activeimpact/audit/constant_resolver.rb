@@ -48,7 +48,9 @@ module ActiveImpact
       return inherited unless inherited.empty? || candidates.uncertain
 
       fallback = candidates.uncertain ? @owners.fetch(ref.name, {}) : {}
-      remember_uncertainty(path, ref, candidates, anchor.keys | fallback.keys)
+      fallback_paths = fallback.keys
+      fallback_paths = prefix_paths(constant_prefixes(ref.name, 0)) if candidates.uncertain && fallback.empty?
+      remember_uncertainty(path, ref, candidates, anchor.keys | fallback_paths)
       inherited.merge(resolve_owners(path, ref, fallback, related: candidates.providers.keys))
     end
 
@@ -58,7 +60,7 @@ module ActiveImpact
       candidates = @mixins.candidates(path, ref, prefix, name.delete_prefix("#{prefix}::"))
       inherited = resolve_included(path, ref, anchor, candidates)
       if inherited.empty? || candidates.uncertain
-        remember_uncertainty(path, ref, candidates, prefixes.flat_map { |part| @owners.fetch(part, {}).keys })
+        remember_uncertainty(path, ref, candidates, prefix_paths(prefixes))
       end
       return inherited if inherited.any?
       return {} unless lexical && !Audit.test?(path, layout: @index.layout)
@@ -104,6 +106,10 @@ module ActiveImpact
         prefixes << name if @owners.key?(name)
       end
       prefixes
+    end
+
+    def prefix_paths(prefixes)
+      prefixes.flat_map { |prefix| @owners.fetch(prefix).keys }
     end
 
     def resolve_owners(source, ref, owners, related: [])

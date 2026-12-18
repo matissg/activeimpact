@@ -316,6 +316,23 @@ RSpec.describe "Change impact" do
     end
   end
 
+  it "keeps an unresolved top-level prefix relevant when an include is conditional" do
+    rate = "class BaseRate; VALUE = 9; end; class UpdatedRate; VALUE = 10; end; class Rate < BaseRate; end\n"
+    write("lib/rate.rb", rate)
+    write("lib/presets.rb", "module Presets; class Rate; VALUE = 5; end; end\n")
+    write("lib/price.rb", "class Price; include Presets if ENV['PRICE_PRESETS']; def self.rate = Rate::VALUE; end\n")
+    write("spec/lib/rate_spec.rb", "Rate\n")
+    write("spec/lib/price_spec.rb", "Price.rate\n")
+    base = commit
+    write("lib/rate.rb", rate.sub("Rate < BaseRate", "Rate < UpdatedRate"))
+
+    result = impact("--base", base)
+    expect(result).to include("complete" => false, "targets" => ["spec/lib/rate_spec.rb"])
+    expect(result.dig("recommendation", "action")).to eq("manual_review")
+    expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/price.rb",
+      "kind" => "unresolved_constant_prefix", "message" => a_string_including("lib/rate.rb")))
+  end
+
   it "keeps a namespace-only mixin head even when only the outer mixin has the requested descendant" do
     write("lib/defaults.rb", "module Local; module Defaults; class Other; end; end; end\n")
     write("lib/global.rb", "module Defaults; class Settings; LIMIT = 7; end; end\n")
