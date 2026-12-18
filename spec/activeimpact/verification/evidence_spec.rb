@@ -135,6 +135,42 @@ RSpec.describe "verification evidence" do
     end
   end
 
+  it "keeps the full suite obligation after passing focused receipts in both modes for a changed factory" do
+    factory = "spec/factories/nested/order.rb"
+    direct = "spec/direct_spec.rb"
+    spec = "RSpec.describe('direct') { it { expect(true).to eq(true) } }\n"
+    write(factory, "def amount = 9\n")
+    write(direct, spec)
+    base = commit
+    write(factory, "def amount = 10\n")
+    write(direct, spec + "# isolated passing edit\n")
+    recommendation = {"action" => "full_suite", "reason_codes" => ["shared_setup"]}
+
+    Dir.mktmpdir do |directory|
+      %w[plan impact].each do |command|
+        output, error, status = cli(command, "--base", base, "--json")
+        expect(status).to be_success, error
+        expect(JSON.parse(output)).to include("targets" => [direct], "recommendation" => recommendation)
+        output, error, status = cli(command, "--base", base, "--json", "--summary")
+        expect(status).to be_success, error
+        expect(JSON.parse(output)).to include("selected_count" => 1, "recommendation" => recommendation)
+
+        receipt = File.join(directory, "#{command}.json")
+        options = ["--base", base, "--receipt", receipt]
+        options << "--impact" if command == "impact"
+        output, error, status = cli("verify", *options)
+        expect(status).to be_success, error
+        expect(output).to include("Run the full RSpec suite.")
+        output, error, status = cli("evidence", *options, "--json")
+        expect(status.exitstatus).to eq(2), error
+        result = JSON.parse(output)
+        expect(result).to include("status" => "missing", "reason_codes" => ["full_suite_required"],
+          "next_safe_action" => "run_full_suite", "recommendation" => recommendation)
+        expect(result.dig("evidence", "receipt")).to include("reason" => "full_suite_required", "rspec_status" => "passed")
+      end
+    end
+  end
+
   it "shows malformed offline CI input without allowing it to satisfy verification" do
     add_items(1)
     @base = git("rev-parse", "HEAD")

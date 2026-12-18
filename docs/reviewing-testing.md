@@ -267,10 +267,15 @@ spec executes the changed behavior.
 Discovery includes Ruby and spec files under owner-local `app/`, `lib/`, `spec/`
 and `test/` namespaces named `cache`, `build` or `log`, including a nested Rails
 app. Generated `tmp/cache`, hidden paths, vendor trees, fixtures and symlinks
-remain excluded. Qualified constants respect lexical shadowing and explicit
-root lookup with `::`. An exact indexed definition takes precedence over a
-constant supplied by an included module. When a relevant prefix is known but the
-constant owner cannot be resolved, `impact` reports
+remain excluded. Constant lookup respects lexical shadowing and explicit root
+lookup with `::`. Caller-aware impact can resolve an implicit path such as
+`Settings::LIMIT` supplied by a single included module before falling back to
+the top-level name. Eager class-body reads respect statement order, and a
+singleton class uses its own includes. Methods can run during class initialization,
+and a guarded reopening may be skipped. Impact keeps plausible providers in
+scope in both cases and asks for review when ownership remains unresolved.
+Direct plans map changed paths to specs. When a relevant prefix is known and
+the constant owner cannot be resolved, `impact` reports
 `unresolved_constant_prefix` and marks analysis incomplete. Known callers remain
 selected, and the recommendation may require manual review or the full suite.
 
@@ -289,8 +294,10 @@ literal project files required by `.rspec`, conventional helpers, bundle files
 and Rails setup. Explicit `./` paths resolve from the project root. Bare features
 use the usual `lib/` and `spec/` load paths. Missing local requirements carry
 their real changed path when Git supplies it. Competing matches, dynamic
-options and custom load paths limit that inference. `spec/support/` changes
-alone are potential shared setup.
+options and custom load paths limit that inference. Ruby changes under an
+owner-local `spec/factories/` recommend the full suite with `shared_setup`.
+This includes adds, deletes and both sides of renames. Explicit local requires
+take precedence. `spec/support/` changes alone are potential shared setup.
 
 Full plan JSON includes `direct_targets`, `additional_targets`,
 `selection_evidence` and `fallback_causes` alongside `targets` and `mappings`.
@@ -480,10 +487,11 @@ when verification or manual review remains, and `3` when supplied evidence is
 rejected. It never starts a configured shell command or launches a broader
 suite.
 
-After upgrading discovery or changing inputs that affect mappings or targets,
+After upgrading ActiveImpact or changing inputs that affect mappings or targets,
 run `verify` again with a fresh receipt, then assess it with `evidence` using the
-same options. A receipt for an earlier inventory cannot satisfy the new target
-digest.
+same options. If a changed factory requires the full suite, a passing focused
+receipt leaves `full_suite_required` open. Run the full suite through the
+trusted host integration to supply that evidence.
 
 | Recommendation | Evidence that can satisfy it | When evidence is missing |
 | --- | --- | --- |

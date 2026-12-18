@@ -5,7 +5,11 @@ require_relative "constant_references"
 
 module ActiveImpact
   class Audit
-    Reference = Data.define(:kind, :name, :line, :scopes)
+    Reference = Data.define(:kind, :name, :line, :scopes, :lookup) do
+      def initialize(kind:, name:, line:, scopes:, lookup: nil)
+        super
+      end
+    end
 
     class RubyFacts < Definitions
       include ConstantReferences
@@ -96,8 +100,13 @@ module ActiveImpact
       private
 
       def visit_included_constants(node)
+        phase = direct_statement?(node) ? :eager : :uncertain
         (node.arguments&.arguments || []).each do |argument|
-          constant?(argument) ? reference(argument, :include) : visit(argument)
+          if constant?(argument)
+            reference(argument, :include, phase: phase, offset: node.location.end_offset)
+          else
+            visit(argument)
+          end
         end
         visit(node.block)
       end
