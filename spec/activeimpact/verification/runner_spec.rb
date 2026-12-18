@@ -229,6 +229,52 @@ RSpec.describe "Project verification" do
       "reason_codes" => %w[shared_setup unmapped_sources no_targets])
   end
 
+  [
+    [nil, "spec/factories/order_spec.rb"],
+    ["spec/factories/order.rb", nil],
+    ["spec/support/order.rb", "spec/factories/nested/order.rb"],
+    ["components/orders/spec/factories/nested/order.rb", "components/orders/spec/support/order.rb"]
+  ].each do |before, after|
+    it "requires the suite for a factory change from #{before.inspect} to #{after.inspect}" do
+      write("components/orders/spec/services/other_spec.rb")
+      source = write(before, "def amount = 9\n") if before
+      commit
+      if before && after
+        FileUtils.mkdir_p(File.dirname(File.join(@root, after)))
+        git("mv", before, after)
+      elsif before
+        File.delete(source)
+      else
+        write(after)
+      end
+
+      factory = [before, after].compact.find { |path| path.include?("/factories/") }
+      result = plan
+      expect(result).to include("targets" => [], "eligible_spec_count" => 1,
+        "recommendation" => {"action" => "full_suite", "reason_codes" => %w[shared_setup no_targets]})
+      expect(result.dig("verification_scope", "changes")).to include(hash_including("path" => factory, "kind" => "spec_factory"))
+      expect(result.fetch("exclusions")).to include(hash_including("path" => factory))
+    end
+  end
+
+  it "keeps non-Ruby factory files and similarly named directories out of shared setup" do
+    write("spec/order_spec.rb")
+    write("spec/factories/data.json")
+    write("spec/factories_archive/order.rb")
+    expect(plan).to include("targets" => ["spec/order_spec.rb"],
+      "recommendation" => {"action" => "selected_targets", "reason_codes" => []})
+  end
+
+  it "reports an explicit RSpec require ahead of the factory convention" do
+    write(".rspec", "--require factories/order\n")
+    write("spec/factories/order.rb")
+    commit
+    write("spec/factories/order.rb", "# revised\n")
+    expect(plan.dig("verification_scope", "changes")).to contain_exactly(hash_including(
+      "path" => "spec/factories/order.rb", "kind" => "rspec_require", "certainty" => "global"
+    ))
+  end
+
   it "recommends the full suite when a component spec helper changes" do
     helper = "components/orders/spec/spec_helper.rb"
     write("components/orders/spec/services/total_spec.rb")

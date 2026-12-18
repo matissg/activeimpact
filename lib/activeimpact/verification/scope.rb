@@ -73,6 +73,7 @@ module ActiveImpact
       return item(path, "dependency_environment", "global", "changes the bundle used to load and run specs.") if %w[Gemfile Gemfile.lock].include?(local) || local.end_with?(".gemspec")
       return item(path, "rspec_require", "global", require_reason(path)) if @required.key?(path) || @previously_required.key?(path)
       return item(path, "rspec_helper", "conventional", "a conventional RSpec helper changed; .rspec does not prove it is loaded globally.") if HELPERS.include?(local)
+      return item(path, "spec_factory", "conventional", "a changed Ruby factory may affect other specs.") if local.start_with?("spec/factories/") && local.end_with?(".rb")
       return item(path, "rails_boot", "global", "changes Rails boot, application, routes, test environment or initializer setup.") if rails_boot?(path)
       item(path, "spec_support", "potential", "a support file may be shared; global loading was not established.") if local.start_with?("spec/support/")
     end
