@@ -60,7 +60,10 @@ module ActiveImpact
       def reference(node, kind)
         name = constant_name(node)
         if name
-          references << Reference.new(kind, name, node.location.start_line, @nesting.reverse)
+          scopes = @nesting.reverse
+          # A singleton class keeps the lexical scopes but has a different ancestor chain.
+          scopes.unshift(nil) if @singleton
+          references << Reference.new(kind, name, node.location.start_line, scopes)
         else
           contextual_reference(node)
         end

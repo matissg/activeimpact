@@ -210,6 +210,54 @@ RSpec.describe "Change impact" do
     end
   end
 
+  it "selects an implicit included constant ahead of a top-level constant" do
+    presets = "module Shipping; module Presets; class Rate; VALUE = 9; end; end; end\n"
+    write("lib/presets.rb", presets)
+    write("lib/global.rb", "class Rate; VALUE = 7; end\n")
+    write("lib/price.rb", "module Shipping; class Price; include Presets; def self.rate = Rate::VALUE; end; end\n")
+    write("lib/local.rb", "module Shipping; class Local; include Presets; class Rate; VALUE = 8; end; def self.rate = Rate::VALUE; end; end\n")
+    write("lib/global_reader.rb", "module Shipping; class GlobalReader; include Presets; def self.rate = ::Rate::VALUE; end; end\n")
+    write("lib/singleton_reader.rb", <<~RUBY)
+      module Shipping
+        class SingletonReader
+          include Presets
+          class << self
+            def rate = Rate::VALUE
+          end
+        end
+      end
+    RUBY
+    write("spec/spec_helper.rb", %w[presets global price local global_reader singleton_reader].map { |name| "require_relative '../lib/#{name}'\n" }.join)
+    write(".rspec", "--require spec_helper\n")
+    write("spec/lib/presets_spec.rb", "RSpec.describe Shipping::Presets::Rate do; it { expect(described_class::VALUE).to be_positive }; end")
+    {"price" => ["Price", 9], "local" => ["Local", 8], "global_reader" => ["GlobalReader", 7],
+     "singleton_reader" => ["SingletonReader", 7]}.each do |path, (name, rate)|
+      write("spec/lib/#{path}_spec.rb", "RSpec.describe Shipping::#{name} do; it { expect(described_class.rate).to eq(#{rate}) }; end")
+    end
+    base = commit
+    write("lib/presets.rb", presets.sub("= 9", "= 10"))
+
+    result = impact("--base", base, "--explain")
+    expect(result).to include("complete" => true, "warnings" => [],
+      "targets" => %w[spec/lib/presets_spec.rb spec/lib/price_spec.rb])
+    expect(result.dig("predecessors", "lib/price.rb")).to include(
+      "target" => "lib/presets.rb", "kind" => "constant", "detail" => "Rate::VALUE"
+    )
+    output, error, status = cli("plan", "--base", base, "--json")
+    expect(status).to be_success, error
+    expect(JSON.parse(output).fetch("targets")).to eq(["spec/lib/presets_spec.rb"])
+
+    rspec = [RbConfig.ruby, Gem.bin_path("rspec-core", "rspec"), "--format", "json"]
+    output, error, status = Open3.capture3(*rspec, chdir: @root)
+    expect(status.exitstatus).to eq(1), error
+    examples = JSON.parse(output).fetch("examples")
+    expect(examples.map { |row| row.values_at("file_path", "status") }).to contain_exactly(
+      ["./spec/lib/presets_spec.rb", "passed"], ["./spec/lib/price_spec.rb", "failed"],
+      ["./spec/lib/local_spec.rb", "passed"], ["./spec/lib/global_reader_spec.rb", "passed"],
+      ["./spec/lib/singleton_reader_spec.rb", "passed"]
+    )
+  end
+
   it "keeps a namespace-only mixin head even when only the outer mixin has the requested descendant" do
     write("lib/defaults.rb", "module Local; module Defaults; class Other; end; end; end\n")
     write("lib/global.rb", "module Defaults; class Settings; LIMIT = 7; end; end\n")
@@ -222,6 +270,21 @@ RSpec.describe "Change impact" do
 
     expect(impact("--base", base)).to include("targets" => ["spec/lib/global_spec.rb"],
       "complete" => true, "warnings" => [])
+  end
+
+  it "keeps a separately declared included head relevant when its descendant is unresolved" do
+    write("lib/options.rb", "module Options; end\n")
+    write("lib/rate.rb", "class Options::Rate < LegacyRate; end\n")
+    write("lib/price.rb", "class Price; include Options; def self.rate = Rate::VALUE; end\n")
+    write("spec/lib/rate_spec.rb", "Options::Rate\n")
+    base = commit
+    write("lib/rate.rb", "class Options::Rate < UpdatedRate; end\n")
+
+    result = impact("--base", base)
+    expect(result).to include("complete" => false, "targets" => ["spec/lib/rate_spec.rb"])
+    expect(result.dig("recommendation", "action")).to eq("manual_review")
+    expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/price.rb",
+      "kind" => "unresolved_constant_prefix"))
   end
 
   it "does not bypass a namespace-only descendant that shadows the included descendant" do
@@ -266,20 +329,25 @@ RSpec.describe "Change impact" do
     end
   end
 
-  ["include ::Local::Defaults\n    include ::Logging", "include ::Logging\n    include Defaults"].each do |includes|
-    it "escalates a changed namespace-only provider with multiple includes (#{includes.lines.first.strip})" do
+  ["include ::Local::Defaults\n    include ::Logging", "include ::Logging\n    include Defaults"].product([:explicit, :implicit]).each do |includes, lookup|
+    it "escalates a changed namespace-only provider with multiple includes (#{includes.lines.first.strip}, #{lookup})" do
       defaults = "module Local; module Defaults; class Settings; LIMIT = 9; end; end; end\n"
       write("lib/defaults.rb", defaults)
       write("lib/logging.rb", "module Logging; def log_label = :policy; end\n")
       write("lib/unrelated.rb", "class Unrelated; VALUE = 1; end\n")
-      write("lib/policy.rb", "module Local; class Policy; #{includes}; end; end\n")
-      write("lib/reader.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+      if lookup == :implicit
+        write("lib/reader.rb", "module Local; class Reader; #{includes}; def self.limit = Settings::LIMIT; end; end\n")
+      else
+        write("lib/policy.rb", "module Local; class Policy; #{includes}; end; end\n")
+        write("lib/reader.rb", "module Local; class Reader; def self.limit = Policy::Settings::LIMIT; end; end\n")
+      end
       write("lib/absolute.rb", "class Policy; LIMIT = 7; end; module Local; class Absolute; def self.limit = ::Policy::LIMIT; end; end\n")
       write("spec/lib/defaults_spec.rb", 'RSpec.describe Local::Defaults::Settings do; it("is positive") { expect(described_class::LIMIT).to be_positive }; end')
       write("spec/lib/reader_spec.rb", 'RSpec.describe Local::Reader do; it("reads the included limit") { expect(described_class.limit).to eq(9) }; end')
       write("spec/lib/absolute_spec.rb", 'RSpec.describe Local::Absolute do; it("reads the global limit") { expect(described_class.limit).to eq(7) }; end')
       write("spec/lib/unrelated_spec.rb", 'RSpec.describe Unrelated do; it("has a value") { expect(described_class::VALUE).to be_positive }; end')
-      write("spec/spec_helper.rb", %w[absolute logging defaults policy reader unrelated].map { |name| "require_relative '../lib/#{name}'\n" }.join)
+      sources = %w[absolute logging defaults] + ((lookup == :explicit) ? ["policy"] : []) + %w[reader unrelated]
+      write("spec/spec_helper.rb", sources.map { |name| "require_relative '../lib/#{name}'\n" }.join)
       write(".rspec", "--require spec_helper\n")
       base = commit
       write("lib/defaults.rb", defaults.sub("= 9", "= 10"))
