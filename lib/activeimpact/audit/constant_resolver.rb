@@ -45,12 +45,14 @@ module ActiveImpact
 
       anchor = resolve_owners(path, ref, @owners.fetch(ref.scopes.first, {}))
       inherited = resolve_included(path, ref, anchor, candidates)
-      return inherited unless inherited.empty? || candidates.uncertain
+      keep_fallback = candidates.uncertain || candidates.pending
+      return inherited unless inherited.empty? || keep_fallback
 
-      fallback = candidates.uncertain ? @owners.fetch(ref.name, {}) : {}
-      fallback_paths = fallback.keys
-      fallback_paths = prefix_paths(constant_prefixes(ref.name, 0)) if candidates.uncertain && fallback.empty?
-      remember_uncertainty(path, ref, candidates, anchor.keys | fallback_paths)
+      fallback = keep_fallback ? @owners.fetch(ref.name, {}) : {}
+      prefixes = (keep_fallback && fallback.empty?) ? prefix_paths(constant_prefixes(ref.name, 0)) : []
+      if candidates.uncertain || inherited.empty? || prefixes.any?
+        remember_uncertainty(path, ref, candidates, anchor.keys | fallback.keys | prefixes)
+      end
       inherited.merge(resolve_owners(path, ref, fallback, related: candidates.providers.keys))
     end
 
@@ -76,7 +78,7 @@ module ActiveImpact
 
     def remember_uncertainty(path, ref, candidates, anchors)
       owners = anchors | candidates.providers.keys | candidates.constants.keys
-      reason = candidates.uncertain ? "depends on which includes have run. Review providers in" : "has no exact owner; a prefix matches"
+      reason = (candidates.uncertain || candidates.pending) ? "depends on which includes have run. Review providers in" : "has no exact owner; a prefix matches"
       @unresolved_prefixes << {path: path, line: ref.line, owners: owners,
         message: "#{ref.name} #{reason} #{owners.sort.join(", ")}"}
     end

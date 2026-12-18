@@ -3,8 +3,13 @@
 module ActiveImpact
   class Audit
     module ConstantReferences
-      Lookup = Data.define(:owner, :offset, :phase)
+      Lookup = Data.define(:owner, :offset, :phase, :guard)
       private_constant :Lookup
+
+      def visit_program_node(node)
+        @constant_body = node.statements
+        super
+      end
 
       def visit_def_node(node)
         previous = @receiver_lookup
@@ -19,8 +24,7 @@ module ActiveImpact
       end
 
       def visit_singleton_class_node(node)
-        own_singleton = !@singleton && node.expression.is_a?(Prism::SelfNode)
-        within_constant_body(node.body, own_singleton: own_singleton) { super }
+        within_constant_body(node, own_singleton: !@singleton && node.expression.is_a?(Prism::SelfNode)) { super }
       end
 
       def visit_constant_write_node(node)
@@ -53,15 +57,16 @@ module ActiveImpact
       private
 
       def visit_type(node, kind)
-        within_constant_body(node.body) { super }
+        within_constant_body(node) { super }
       end
 
-      def within_constant_body(body, own_singleton: false)
-        previous = @constant_body, @own_singleton
-        @constant_body, @own_singleton = body, own_singleton
+      def within_constant_body(node, own_singleton: false)
+        previous = @constant_body, @own_singleton, @lookup_guard
+        @lookup_guard = node.location.start_offset unless direct_statement?(node)
+        @constant_body, @own_singleton = node.body, own_singleton
         within_lookup_phase(:eager) { yield }
       ensure
-        @constant_body, @own_singleton = previous
+        @constant_body, @own_singleton, @lookup_guard = previous
       end
 
       def within_lookup_phase(phase)
@@ -72,15 +77,14 @@ module ActiveImpact
         @lookup_phase = previous
       end
 
-      def include_phase(node)
-        return :eager if @constant_body.is_a?(Prism::StatementsNode) && @constant_body.body.include?(node)
-        :uncertain
+      def direct_statement?(node)
+        @constant_body.is_a?(Prism::StatementsNode) && @constant_body.body.include?(node)
       end
 
       def lookup_context(offset, phase)
         return if @nesting.empty? || (@singleton && !@own_singleton)
         owner = @singleton ? [:singleton, @nesting.last] : @nesting.last
-        Lookup.new(owner, offset, phase)
+        Lookup.new(owner, offset, phase, @lookup_guard)
       end
 
       def constant?(node)

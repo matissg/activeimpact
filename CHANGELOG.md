@@ -3,7 +3,7 @@
 ## 0.1.0.alpha.8 (local candidate)
 
 - Include callers that use an implicit constant path supplied by a single statically resolved mixin. Lexical shadows and explicit root lookup still apply. Relevant uncertain owners require review.
-- Respect include order for eager constant reads and use the singleton class's own includes. Conditional includes keep plausible providers in scope for review.
+- Respect include order for eager constant reads and use the singleton class's own includes. Keep reachable providers in scope when a method can run before an include or a guarded class reopening can be skipped.
 - Treat changed Ruby files under an owner-local `spec/factories/` as shared setup. Plan and impact recommend the full suite while retaining their selected spec paths.
 - Generate fresh verification receipts after upgrading. A passing focused receipt for a factory change leaves the full-suite obligation open.
 

@@ -3,9 +3,9 @@
 module ActiveImpact
   class Audit::MixinIndex
     Entry = Data.define(:name, :path, :lookup)
-    Candidates = Data.define(:providers, :constants, :possible, :uncertain)
+    Candidates = Data.define(:providers, :constants, :possible, :uncertain, :pending)
     EMPTY = [].freeze
-    NONE = Candidates.new({}.freeze, {}.freeze, false, false)
+    NONE = Candidates.new({}.freeze, {}.freeze, false, false, false)
     private_constant :Entry, :Candidates, :EMPTY, :NONE
 
     def initialize(index, owners)
@@ -28,23 +28,33 @@ module ActiveImpact
       entries = entries.reject { |entry| after_eager_read?(entry, path, context) } if context&.phase == :eager
       head = suffix.partition("::").first
       local = @namespaces.fetch("#{owner}::#{head}", nil) if owner.is_a?(String)
-      return Candidates.new(local, {}, false, false) if local
+      return Candidates.new(local, {}, false, false, false) if local
 
       possible = entries.any? { |entry| possible_head?(entry.name, head, suffix) }
       uncertain = entries.any? { |entry| uncertain_order?(entry, path, context) }
+      pending = context&.phase == :deferred && entries.any? { |entry| !included_before?(entry, path, context) }
       providers, constants = candidate_paths(entries, head, suffix)
-      Candidates.new(providers, constants, possible, uncertain)
+      Candidates.new(providers, constants, possible, uncertain, pending)
     end
 
     private
 
     def after_eager_read?(entry, path, context)
-      entry.path == path && entry.lookup.phase == :eager && entry.lookup.offset > context.offset
+      same_guard?(entry, path, context) && entry.lookup.phase == :eager && entry.lookup.offset > context.offset
     end
 
     def uncertain_order?(entry, path, context)
       entry.lookup.phase == :uncertain || context&.phase == :uncertain ||
+        (entry.lookup.guard && !same_guard?(entry, path, context)) ||
         (context&.phase == :eager && entry.path != path)
+    end
+
+    def included_before?(entry, path, context)
+      entry.path == path && entry.lookup.offset <= context.offset
+    end
+
+    def same_guard?(entry, path, context)
+      entry.path == path && context && entry.lookup.guard == context.guard
     end
 
     def possible_head?(name, head, suffix)

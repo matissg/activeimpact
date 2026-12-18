@@ -100,7 +100,7 @@ module ActiveImpact
       private
 
       def visit_included_constants(node)
-        phase = include_phase(node)
+        phase = direct_statement?(node) ? :eager : :uncertain
         (node.arguments&.arguments || []).each do |argument|
           if constant?(argument)
             reference(argument, :include, phase: phase, offset: node.location.end_offset)

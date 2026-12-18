@@ -230,6 +230,7 @@ RSpec.describe "Change impact" do
     write("spec/spec_helper.rb", %w[presets global price local global_reader singleton_reader].map { |name| "require_relative '../lib/#{name}'\n" }.join)
     write(".rspec", "--require spec_helper\n")
     write("spec/lib/presets_spec.rb", "RSpec.describe Shipping::Presets::Rate do; it { expect(described_class::VALUE).to be_positive }; end")
+    write("spec/lib/global_spec.rb", "RSpec.describe Rate do; it { expect(described_class::VALUE).to be_positive }; end")
     {"price" => ["Price", 9], "local" => ["Local", 8], "global_reader" => ["GlobalReader", 7],
      "singleton_reader" => ["SingletonReader", 7]}.each do |path, (name, rate)|
       write("spec/lib/#{path}_spec.rb", "RSpec.describe Shipping::#{name} do; it { expect(described_class.rate).to eq(#{rate}) }; end")
@@ -254,25 +255,39 @@ RSpec.describe "Change impact" do
     expect(examples.map { |row| row.values_at("file_path", "status") }).to contain_exactly(
       ["./spec/lib/presets_spec.rb", "passed"], ["./spec/lib/price_spec.rb", "failed"],
       ["./spec/lib/local_spec.rb", "passed"], ["./spec/lib/global_reader_spec.rb", "passed"],
-      ["./spec/lib/singleton_reader_spec.rb", "passed"]
+      ["./spec/lib/singleton_reader_spec.rb", "passed"], ["./spec/lib/global_spec.rb", "passed"]
     )
+
+    write("lib/presets.rb", presets)
+    write("lib/global.rb", "class Rate; VALUE = 10; end\n")
+    expect(impact("--base", base)).to include("complete" => true, "warnings" => [],
+      "targets" => %w[spec/lib/global_reader_spec.rb spec/lib/global_spec.rb spec/lib/singleton_reader_spec.rb])
   end
 
+  guarded_reopening = "if ENV['PRICE_PRESETS'] == 'yes'; class Price; include Presets; end; end"
   {
     before: ["CAPTURED = Rate::VALUE; include Presets; def self.rate = CAPTURED", "global"],
     after: ["include Presets; CAPTURED = Rate::VALUE; def self.rate = CAPTURED", "presets"],
     deferred: ["def self.rate = Rate::VALUE; include Presets", "presets"],
+    early_invocation: ["def self.read_rate = Rate::VALUE; CAPTURED = read_rate; include Presets; def self.rate = CAPTURED", "global"],
+    late_invocation: ["def self.read_rate = Rate::VALUE; include Presets; CAPTURED = read_rate; def self.rate = CAPTURED", "presets"],
     receiver: ["def Rate.rate = const_get(:VALUE); include Presets", "global"],
     argument: ["include Presets, (CAPTURED = Rate::VALUE; Module.new); def self.rate = CAPTURED", "global"],
     conditional_off: ["include Presets if ENV['PRICE_PRESETS'] == 'yes'; def self.rate = Rate::VALUE", "global", "no"],
     conditional_on: ["include Presets if ENV['PRICE_PRESETS'] == 'yes'; def self.rate = Rate::VALUE", "presets", "yes"],
+    reopening_skipped: ["def self.rate = Rate::VALUE", "global", "no", :after],
+    reopening_executed: ["def self.rate = Rate::VALUE", "presets", "yes", :after],
+    prior_reopening_skipped: ["def self.rate = Rate::VALUE", "global", "no", :before],
     singleton: ["class << self; include Presets; def rate = Rate::VALUE; end", "presets"],
     enclosing: ["include Presets; class << self; def rate = Rate::VALUE; end", "global"]
-  }.each do |scenario, (body, provider, condition)|
+  }.each do |scenario, (body, provider, condition, reopening)|
     it "selects the actual rate provider for #{scenario} lookup" do
       write("lib/global.rb", "class Rate; VALUE = #{(provider == "global") ? 9 : 5}; end\n")
       write("lib/presets.rb", "module Presets; class Rate; VALUE = #{(provider == "presets") ? 9 : 5}; end; end\n")
-      write("lib/price.rb", "class Price; #{body}; end\n")
+      source = "class Price; #{body}; end"
+      source = "#{guarded_reopening}\n#{source}" if reopening == :before
+      source = "#{source}\n#{guarded_reopening}" if reopening == :after
+      write("lib/price.rb", "#{source}\n")
       write("lib/unrelated.rb", "class Unrelated; VALUE = 1; end\n")
       write(".rspec", "--require spec_helper\n")
       write("spec/spec_helper.rb", %w[global presets price unrelated].map { |file| "require_relative '../lib/#{file}'\n" }.join)
@@ -316,21 +331,26 @@ RSpec.describe "Change impact" do
     end
   end
 
-  it "keeps an unresolved top-level prefix relevant when an include is conditional" do
-    rate = "class BaseRate; VALUE = 9; end; class UpdatedRate; VALUE = 10; end; class Rate < BaseRate; end\n"
-    write("lib/rate.rb", rate)
-    write("lib/presets.rb", "module Presets; class Rate; VALUE = 5; end; end\n")
-    write("lib/price.rb", "class Price; include Presets if ENV['PRICE_PRESETS']; def self.rate = Rate::VALUE; end\n")
-    write("spec/lib/rate_spec.rb", "Rate\n")
-    write("spec/lib/price_spec.rb", "Price.rate\n")
-    base = commit
-    write("lib/rate.rb", rate.sub("Rate < BaseRate", "Rate < UpdatedRate"))
+  {
+    conditional: "include Presets if ENV['PRICE_PRESETS']; def self.rate = Rate::VALUE",
+    pending: "def self.rate = Rate::VALUE; CAPTURED = rate; include Presets"
+  }.each do |scenario, body|
+    it "keeps an unresolved top-level prefix relevant for a #{scenario} include" do
+      rate = "class BaseRate; VALUE = 9; end; class UpdatedRate; VALUE = 10; end; class Rate < BaseRate; end\n"
+      write("lib/rate.rb", rate)
+      write("lib/presets.rb", "module Presets; class Rate; VALUE = 5; end; end\n")
+      write("lib/price.rb", "class Price; #{body}; end\n")
+      write("spec/lib/rate_spec.rb", "Rate\n")
+      write("spec/lib/price_spec.rb", "Price.rate\n")
+      base = commit
+      write("lib/rate.rb", rate.sub("Rate < BaseRate", "Rate < UpdatedRate"))
 
-    result = impact("--base", base)
-    expect(result).to include("complete" => false, "targets" => ["spec/lib/rate_spec.rb"])
-    expect(result.dig("recommendation", "action")).to eq("manual_review")
-    expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/price.rb",
-      "kind" => "unresolved_constant_prefix", "message" => a_string_including("lib/rate.rb")))
+      result = impact("--base", base)
+      expect(result).to include("complete" => false, "targets" => ["spec/lib/rate_spec.rb"])
+      expect(result.dig("recommendation", "action")).to eq("manual_review")
+      expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/price.rb",
+        "kind" => "unresolved_constant_prefix", "message" => a_string_including("lib/rate.rb")))
+    end
   end
 
   it "keeps a namespace-only mixin head even when only the outer mixin has the requested descendant" do
