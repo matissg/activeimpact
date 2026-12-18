@@ -258,6 +258,64 @@ RSpec.describe "Change impact" do
     )
   end
 
+  {
+    before: ["CAPTURED = Rate::VALUE; include Presets; def self.rate = CAPTURED", "global"],
+    after: ["include Presets; CAPTURED = Rate::VALUE; def self.rate = CAPTURED", "presets"],
+    deferred: ["def self.rate = Rate::VALUE; include Presets", "presets"],
+    receiver: ["def Rate.rate = const_get(:VALUE); include Presets", "global"],
+    argument: ["include Presets, (CAPTURED = Rate::VALUE; Module.new); def self.rate = CAPTURED", "global"],
+    conditional_off: ["include Presets if ENV['PRICE_PRESETS'] == 'yes'; def self.rate = Rate::VALUE", "global", "no"],
+    conditional_on: ["include Presets if ENV['PRICE_PRESETS'] == 'yes'; def self.rate = Rate::VALUE", "presets", "yes"],
+    singleton: ["class << self; include Presets; def rate = Rate::VALUE; end", "presets"],
+    enclosing: ["include Presets; class << self; def rate = Rate::VALUE; end", "global"]
+  }.each do |scenario, (body, provider, condition)|
+    it "selects the actual rate provider for #{scenario} lookup" do
+      write("lib/global.rb", "class Rate; VALUE = #{(provider == "global") ? 9 : 5}; end\n")
+      write("lib/presets.rb", "module Presets; class Rate; VALUE = #{(provider == "presets") ? 9 : 5}; end; end\n")
+      write("lib/price.rb", "class Price; #{body}; end\n")
+      write("lib/unrelated.rb", "class Unrelated; VALUE = 1; end\n")
+      write(".rspec", "--require spec_helper\n")
+      write("spec/spec_helper.rb", %w[global presets price unrelated].map { |file| "require_relative '../lib/#{file}'\n" }.join)
+      direct = "spec/lib/#{provider}_spec.rb"
+      direct_owner = (provider == "global") ? "Rate" : "Presets::Rate"
+      write(direct, "RSpec.describe #{direct_owner} do; it { expect(described_class::VALUE).to be_positive }; end")
+      reader = (scenario == :receiver) ? "Rate" : "Price"
+      write("spec/lib/price_spec.rb", "RSpec.describe #{reader} do; it { expect(described_class.rate).to eq(9) }; end")
+      write("spec/lib/unrelated_spec.rb", "RSpec.describe Unrelated do; it { expect(described_class::VALUE).to be_positive }; end")
+      base = commit
+      ruby = [RbConfig.ruby, Gem.bin_path("rspec-core", "rspec"), "--format", "json"]
+      env = {"PRICE_PRESETS" => condition}
+      output, error, status = Open3.capture3(env, *ruby, chdir: @root)
+      expect(status).to be_success, error + output
+
+      file = "lib/#{provider}.rb"
+      original = File.read(File.join(@root, file))
+      write(file, original.sub("= 9", "= 10"))
+      output, error, status = Open3.capture3(env, *ruby, chdir: @root)
+      expect(status.exitstatus).to eq(1), error
+      examples = JSON.parse(output).fetch("examples")
+      expect(examples.map { |row| row.values_at("file_path", "status") }).to contain_exactly(
+        ["./#{direct}", "passed"], ["./spec/lib/price_spec.rb", "failed"], ["./spec/lib/unrelated_spec.rb", "passed"]
+      )
+
+      result = impact("--base", base, "--explain")
+      expect(result.fetch("targets")).to contain_exactly(direct, "spec/lib/price_spec.rb")
+      detail = (scenario == :receiver) ? "Rate" : "Rate::VALUE"
+      expect(result.dig("predecessors", "lib/price.rb")).to include("target" => file, "detail" => detail)
+      if condition
+        expect(result).to include("complete" => false)
+        expect(result.fetch("warning_details")).to include(hash_including("path" => "lib/price.rb",
+          "kind" => "unresolved_constant_prefix"))
+        write(file, original)
+        write("lib/unrelated.rb", "class Unrelated; VALUE = 2; end\n")
+        expect(impact("--base", base)).to include("complete" => true, "warnings" => [],
+          "targets" => ["spec/lib/unrelated_spec.rb"])
+      else
+        expect(result).to include("complete" => true, "warnings" => [])
+      end
+    end
+  end
+
   it "keeps a namespace-only mixin head even when only the outer mixin has the requested descendant" do
     write("lib/defaults.rb", "module Local; module Defaults; class Other; end; end; end\n")
     write("lib/global.rb", "module Defaults; class Settings; LIMIT = 7; end; end\n")

@@ -270,8 +270,11 @@ app. Generated `tmp/cache`, hidden paths, vendor trees, fixtures and symlinks
 remain excluded. Constant lookup respects lexical shadowing and explicit root
 lookup with `::`. Caller-aware impact can resolve an implicit path such as
 `Settings::LIMIT` supplied by a single included module before falling back to
-the top-level name. Direct plans map changed paths to specs. When a relevant
-prefix is known and the constant owner cannot be resolved, `impact` reports
+the top-level name. Eager class-body reads respect statement order, and a
+singleton class uses its own includes. When an include may or may not have run,
+impact keeps plausible owners relevant for review. Direct plans map changed
+paths to specs. When a relevant prefix is known and the constant owner cannot
+be resolved, `impact` reports
 `unresolved_constant_prefix` and marks analysis incomplete. Known callers remain
 selected, and the recommendation may require manual review or the full suite.
 

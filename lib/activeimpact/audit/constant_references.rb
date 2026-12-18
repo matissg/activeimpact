@@ -3,6 +3,26 @@
 module ActiveImpact
   class Audit
     module ConstantReferences
+      Lookup = Data.define(:owner, :offset, :phase)
+      private_constant :Lookup
+
+      def visit_def_node(node)
+        previous = @receiver_lookup
+        @receiver_lookup = node.receiver && [node.receiver.location.end_offset, @lookup_phase]
+        within_lookup_phase(:deferred) { super }
+      ensure
+        @receiver_lookup = previous
+      end
+
+      def visit_block_node(node)
+        within_lookup_phase((@lookup_phase == :deferred) ? :deferred : :uncertain) { super }
+      end
+
+      def visit_singleton_class_node(node)
+        own_singleton = !@singleton && node.expression.is_a?(Prism::SelfNode)
+        within_constant_body(node.body, own_singleton: own_singleton) { super }
+      end
+
       def visit_constant_write_node(node)
         @assignments << [*@nesting.last, node.name].join("::")
         super
@@ -32,6 +52,37 @@ module ActiveImpact
 
       private
 
+      def visit_type(node, kind)
+        within_constant_body(node.body) { super }
+      end
+
+      def within_constant_body(body, own_singleton: false)
+        previous = @constant_body, @own_singleton
+        @constant_body, @own_singleton = body, own_singleton
+        within_lookup_phase(:eager) { yield }
+      ensure
+        @constant_body, @own_singleton = previous
+      end
+
+      def within_lookup_phase(phase)
+        previous = @lookup_phase
+        @lookup_phase = phase
+        yield
+      ensure
+        @lookup_phase = previous
+      end
+
+      def include_phase(node)
+        return :eager if @constant_body.is_a?(Prism::StatementsNode) && @constant_body.body.include?(node)
+        :uncertain
+      end
+
+      def lookup_context(offset, phase)
+        return if @nesting.empty? || (@singleton && !@own_singleton)
+        owner = @singleton ? [:singleton, @nesting.last] : @nesting.last
+        Lookup.new(owner, offset, phase)
+      end
+
       def constant?(node)
         node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
       end
@@ -57,13 +108,12 @@ module ActiveImpact
         @described = previous
       end
 
-      def reference(node, kind)
+      def reference(node, kind, phase: @lookup_phase, offset: node.location.start_offset)
         name = constant_name(node)
         if name
-          scopes = @nesting.reverse
-          # A singleton class keeps the lexical scopes but has a different ancestor chain.
-          scopes.unshift(nil) if @singleton
-          references << Reference.new(kind, name, node.location.start_line, scopes)
+          # A def receiver is evaluated where the method is defined.
+          phase = @receiver_lookup.last if kind != :include && @receiver_lookup && offset < @receiver_lookup.first
+          references << Reference.new(kind, name, node.location.start_line, @nesting.reverse, lookup_context(offset, phase))
         else
           contextual_reference(node)
         end

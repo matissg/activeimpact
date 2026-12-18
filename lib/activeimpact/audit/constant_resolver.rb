@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "mixin_index"
+
 module ActiveImpact
   class Audit::ConstantResolver
     def initialize(index, historical:, changed_paths:)
@@ -11,14 +13,13 @@ module ActiveImpact
         row[:constants].each { |name| @owners[name][path] = false } unless Audit.test?(path, layout: index.layout)
       end
       historical.each { |name, paths| paths.each { |path| @owners[name][path] = true unless @owners[name].key?(path) } }
-      @mixins = mixin_references
+      @mixins = Audit::MixinIndex.new(index, @owners) { |ref| qualified_name(ref) }
     end
 
     def targets(path, ref)
       name = qualified_name(ref)
-      if name == ref.name && (owner = implicit_mixin_owner(ref))
-        return resolve_nested(path, ref, "#{owner}::#{name}", [owner], lexical: false)
-      end
+      inherited = resolve_implicit(path, ref) if name == ref.name && ref.lookup && ref.kind != :include
+      return inherited if inherited
       return resolve_owners(path, ref, @owners[name]) if @owners.key?(name)
       return {} if ref.kind == :include && @index.namespaces.key?(name)
       scope_length = name.length - ref.name.delete_prefix("::").length
@@ -32,73 +33,50 @@ module ActiveImpact
     def warn_affected_prefixes(affected)
       @unresolved_prefixes.each do |row|
         next unless affected.include?(row[:path]) || row[:owners].any? { |owner| affected.include?(owner) }
-        @index.warn(path: row[:path], line: row[:line], kind: :unresolved_constant_prefix,
-          message: "#{row[:name]} has no exact owner; a prefix matches #{row[:owners].join(", ")}")
+        @index.warn(path: row[:path], line: row[:line], kind: :unresolved_constant_prefix, message: row[:message])
       end
     end
 
     private
 
-    def mixin_references
-      @index.references.each_with_object(Hash.new { |hash, owner| hash[owner] = [] }) do |(path, refs), result|
-        next if Audit.test?(path, layout: @index.layout)
-        refs.each { |ref| result[ref.scopes.first] << ref if ref.kind == :include && ref.scopes.first }
-      end
-    end
+    def resolve_implicit(path, ref)
+      candidates = @mixins.candidates(path, ref, ref.lookup.owner, ref.name)
+      return unless candidates.possible
 
-    def implicit_mixin_owner(ref)
-      return if %i[include dynamic contextual scheduled].include?(ref.kind)
-      owner = ref.scopes.first
-      return unless @mixins.key?(owner)
+      anchor = resolve_owners(path, ref, @owners.fetch(ref.scopes.first, {}))
+      inherited = resolve_included(path, ref, anchor, candidates)
+      return inherited unless inherited.empty? || candidates.uncertain
 
-      head = ref.name.partition("::").first
-      matches = @mixins[owner].any? do |mixin|
-        name = qualified_name(mixin)
-        known_constant?("#{name}::#{head}", :include) || @owners.key?("#{name}::#{ref.name}")
-      end
-      owner if matches
+      fallback = candidates.uncertain ? @owners.fetch(ref.name, {}) : {}
+      remember_uncertainty(path, ref, candidates, anchor.keys | fallback.keys)
+      inherited.merge(resolve_owners(path, ref, fallback, related: candidates.providers.keys))
     end
 
     def resolve_nested(path, ref, name, prefixes, lexical:)
       prefix = prefixes.first
       anchor = resolve_owners(path, ref, @owners.fetch(prefix, {}))
-      mixin, included = included_constant_candidates(prefix, name.delete_prefix("#{prefix}::"))
-      if anchor.any? && included.any? && resolve_owners(path, ref, mixin, related: included.keys).any?
-        inherited = resolve_owners(path, ref, included, related: mixin.keys)
-        return anchor.merge(inherited) if inherited.any?
+      candidates = @mixins.candidates(path, ref, prefix, name.delete_prefix("#{prefix}::"))
+      inherited = resolve_included(path, ref, anchor, candidates)
+      if inherited.empty? || candidates.uncertain
+        remember_uncertainty(path, ref, candidates, prefixes.flat_map { |part| @owners.fetch(part, {}).keys })
       end
-
-      owners = prefixes.flat_map { |part| @owners.fetch(part, {}).keys } | mixin.keys | included.keys
-      @unresolved_prefixes << {path: path, line: ref.line, name: ref.name, owners: owners.sort}
+      return inherited if inherited.any?
       return {} unless lexical && !Audit.test?(path, layout: @index.layout)
       anchor
     end
 
-    def included_constant_candidates(owner, suffix)
-      mixins = @mixins.fetch(owner, [])
-      return [{}, {}] if mixins.empty?
-      local_head = "#{owner}::#{suffix.partition("::").first}"
-      return [@index.namespaces[local_head], {}] if @index.namespaces.key?(local_head)
-
-      return [possible_mixin_paths(mixins, suffix), {}] unless mixins.one?
-      name = qualified_name(mixins.first)
-      included = @owners.fetch("#{name}::#{suffix}", {})
-      mixin = indexed_paths(name)
-      mixin.merge!(indexed_paths("#{name}::#{suffix.partition("::").first}")) if included.empty?
-      [mixin, included]
+    def resolve_included(path, ref, anchor, candidates)
+      return {} if anchor.empty? || candidates.constants.empty?
+      return {} if resolve_owners(path, ref, candidates.providers, related: candidates.constants.keys).empty?
+      inherited = resolve_owners(path, ref, candidates.constants, related: candidates.providers.keys)
+      inherited.empty? ? {} : anchor.merge(inherited)
     end
 
-    def possible_mixin_paths(mixins, suffix)
-      mixins.each_with_object({}) do |ref, paths|
-        name = qualified_name(ref)
-        paths.merge!(indexed_paths(name))
-        paths.merge!(indexed_paths("#{name}::#{suffix.partition("::").first}"))
-        paths.merge!(@owners.fetch("#{name}::#{suffix}", {}))
-      end
-    end
-
-    def indexed_paths(name)
-      @index.namespaces.fetch(name, {}).merge(@owners.fetch(name, {}))
+    def remember_uncertainty(path, ref, candidates, anchors)
+      owners = anchors | candidates.providers.keys | candidates.constants.keys
+      reason = candidates.uncertain ? "depends on which includes have run. Review providers in" : "has no exact owner; a prefix matches"
+      @unresolved_prefixes << {path: path, line: ref.line, owners: owners,
+        message: "#{ref.name} #{reason} #{owners.sort.join(", ")}"}
     end
 
     def qualified_name(ref)
@@ -107,7 +85,6 @@ module ActiveImpact
 
       head = name.partition("::").first
       ref.scopes.each do |scope|
-        next unless scope
         qualified = "#{scope}::#{name}"
         # A lexical head shadows the entire outer path.
         return qualified if known_constant?(qualified, ref.kind) || known_constant?("#{scope}::#{head}", :include)
