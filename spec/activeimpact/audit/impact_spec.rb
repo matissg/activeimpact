@@ -278,6 +278,7 @@ RSpec.describe "Change impact" do
     reopening_skipped: ["def self.rate = Rate::VALUE", "global", "no", :after],
     reopening_executed: ["def self.rate = Rate::VALUE", "presets", "yes", :after],
     prior_reopening_skipped: ["def self.rate = Rate::VALUE", "global", "no", :before],
+    guarded_capture: ["include Presets; def self.rate = CAPTURED", "global", "yes", :capture_before],
     singleton: ["class << self; include Presets; def rate = Rate::VALUE; end", "presets"],
     enclosing: ["include Presets; class << self; def rate = Rate::VALUE; end", "global"]
   }.each do |scenario, (body, provider, condition, reopening)|
@@ -286,6 +287,7 @@ RSpec.describe "Change impact" do
       write("lib/presets.rb", "module Presets; class Rate; VALUE = #{(provider == "presets") ? 9 : 5}; end; end\n")
       source = "class Price; #{body}; end"
       source = "#{guarded_reopening}\n#{source}" if reopening == :before
+      source = "if ENV['PRICE_PRESETS'] == 'yes'; class Price; CAPTURED = Rate::VALUE; end; end\n#{source}" if reopening == :capture_before
       source = "#{source}\n#{guarded_reopening}" if reopening == :after
       write("lib/price.rb", "#{source}\n")
       write("lib/unrelated.rb", "class Unrelated; VALUE = 1; end\n")

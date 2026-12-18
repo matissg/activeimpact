@@ -46,7 +46,7 @@ module ActiveImpact
     def uncertain_order?(entry, path, context)
       entry.lookup.phase == :uncertain || context&.phase == :uncertain ||
         (entry.lookup.guard && !same_guard?(entry, path, context)) ||
-        (context&.phase == :eager && entry.path != path)
+        (context&.phase == :eager && !included_before?(entry, path, context))
     end
 
     def included_before?(entry, path, context)
